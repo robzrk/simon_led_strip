@@ -21,14 +21,14 @@ The strip is powered from the Pi's 5V rail, so **never light more than 5 LEDs at
 Python:
 
 ```bash
-cd /home/rzirkel/LED
+cd /home/rzirkel/simon_led_strip
 python3 first_led_red.py
 ```
 
 C (precompiled as `./first_led_red`):
 
 ```bash
-cd /home/rzirkel/LED
+cd /home/rzirkel/simon_led_strip
 ./first_led_red
 ```
 
@@ -44,7 +44,7 @@ python3 first_led_red.py --pin 4
 `chase.py` moves a lit pixel from the first LED to the last. Only one LED is lit by default. With `--step N`, it advances N LEDs per frame and lights all N adjacent LEDs, so every LED is covered while staying within the 5-LED safety limit.
 
 ```bash
-cd /home/rzirkel/LED
+cd /home/rzirkel/simon_led_strip
 python3 chase.py                 # red, smooth one-pixel sweep (~18.8 s)
 python3 chase.py --delay 0       # fastest smooth one-pixel sweep (~3.0 s)
 python3 chase.py --delay 0 --step 2   # 2-LED block, every LED lit (~1.5 s)
@@ -71,7 +71,7 @@ A one-way sweep leaves the final block lit. With `--pingpong`, the animation bou
 `led_playground.py` is an interactive keyboard-controlled playground with 26 patterns (one for every letter `A`-`Z`), 10 solid colors, 12 color palettes on the function keys, turbo `--step` speeds, pause/resume, and manual single-LED arrow control.
 
 ```bash
-cd /home/rzirkel/LED
+cd /home/rzirkel/simon_led_strip
 python3 led_playground.py
 ```
 
@@ -87,8 +87,8 @@ python3 led_playground.py
 | `+` / `-` | Faster / slower (speeds `1`-`10` reduce frame delay to zero; speeds `11`-`14` engage `--step 2..5` block stepping for up to 5x faster sweeps) |
 | `Space` | Pause the current pattern; press `Space` again to resume |
 | `Ctrl` (Left or Right) | Turn OFF all LEDs and pause the pattern; press `Ctrl` again to turn LEDs back on and resume |
-| `Left` / `Right` | Stop the pattern and move one LED left or right |
-| `Esc` / `Ctrl+C` | Quit and clear the strip |
+| `Left` / `Right` | Stop the pattern and shift all lit LEDs left or right |
+| `Ctrl+C` | Quit and clear the strip |
 
 ### Automatic Startup
 
