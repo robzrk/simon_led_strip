@@ -56,7 +56,8 @@
 #define PCM_CS_A_OFFSET   (0x00 / 4)
 #define PCM_FIFO_A_OFFSET (0x04 / 4)
 #define PCM_MODE_A_OFFSET (0x08 / 4)
-#define PCM_TXC_A_OFFSET  (0x14 / 4)
+#define PCM_RXC_A_OFFSET  (0x0C / 4)
+#define PCM_TXC_A_OFFSET  (0x10 / 4)
 
 /* PCM CS_A bit masks */
 #define PCM_CS_EN     (1u << 0)
