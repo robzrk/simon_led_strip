@@ -34,7 +34,8 @@ from window_geometry import (
 )
 
 # Hardware & power-budget constants
-GPIO_PIN = 17
+HAS_RP1_PIO = os.path.exists("/dev/pio0")
+GPIO_PIN = 17 if HAS_RP1_PIO else 18  # Pi 5: GPIO17 (PIO); Pi Zero 2 W: GPIO18 (PWM)
 MAX_ACTIVE_LEDS = NUM_LEDS
 MAX_CURRENT_MA = 8000   # 8A continuous cap for the external 5V 10A power supply
 LED_CHANNEL_MAX_MA = 20.0  # ~20 mA per R/G/B channel at 255 (~60 mA full white)
@@ -163,9 +164,33 @@ PIO_IOC_GPIO_INIT = _IOW(PIO_IOC_MAGIC, 50, rp1_gpio_init_args)
 PIO_IOC_GPIO_SET_FUNCTION = _IOW(PIO_IOC_MAGIC, 51, rp1_gpio_set_function_args)
 
 
+def _import_rpi_ws281x():
+    """Import rpi_ws281x, checking SUDO_USER's user site-packages if run via sudo."""
+    try:
+        import rpi_ws281x
+        return rpi_ws281x
+    except ImportError:
+        sudo_user = os.environ.get("SUDO_USER")
+        if sudo_user:
+            import pwd
+            try:
+                home = pwd.getpwnam(sudo_user).pw_dir
+                ver = f"{sys.version_info.major}.{sys.version_info.minor}"
+                user_site = os.path.join(home, ".local", "lib", f"python{ver}", "site-packages")
+                if os.path.isdir(user_site) and user_site not in sys.path:
+                    sys.path.insert(0, user_site)
+                import rpi_ws281x
+                return rpi_ws281x
+            except (KeyError, ImportError):
+                pass
+        raise
+
+
 class WS2812BStrip:
     """
-    Controls a WS2812B LED strip via Raspberry Pi 5's RP1 PIO hardware.
+    Controls a WS2812B LED strip on either:
+      - Raspberry Pi 5 via RP1 PIO (/dev/pio0, default GPIO 17)
+      - Raspberry Pi Zero 2 W / Pi 3 / Pi 4 via rpi_ws281x PWM/PCM (default GPIO 18)
     Enforces a software current limit (default 8A) for the external 5V 10A supply.
     """
 
@@ -190,10 +215,51 @@ class WS2812BStrip:
         self.max_current_ma = max_current_ma
         self.pixels = [(0, 0, 0)] * num_leds
 
-        self.fd = os.open("/dev/pio0", os.O_RDWR)
+        self.fd = None
         self.sm = None
         self.offset = None
-        self._init_pio()
+        self._ws_strip = None
+        self._ws_color = None
+        self.backend = None
+
+        if os.path.exists("/dev/pio0"):
+            self.backend = "rp1_pio"
+            self.fd = os.open("/dev/pio0", os.O_RDWR)
+            self._init_pio()
+        else:
+            self.backend = "rpi_ws281x"
+            self._init_rpi_ws281x()
+
+    def _init_rpi_ws281x(self):
+        try:
+            ws = _import_rpi_ws281x()
+        except ImportError as exc:
+            raise RuntimeError(
+                "RP1 PIO (/dev/pio0) not found and rpi_ws281x is not installed. "
+                "Install it with: pip3 install --break-system-packages rpi_ws281x"
+            ) from exc
+
+        # Channel 1 is required for PWM1 pins (GPIO 13, 19); channel 0 for GPIO 18, 12, 21, 10
+        channel = 1 if self.pin in (13, 19) else 0
+        self._ws_color = ws.Color
+        self._ws_strip = ws.PixelStrip(
+            self.num_leds,
+            self.pin,
+            freq_hz=800000,
+            dma=10,
+            invert=False,
+            brightness=255,
+            channel=channel,
+            strip_type=ws.WS2811_STRIP_GRB,
+        )
+        try:
+            self._ws_strip.begin()
+        except RuntimeError as exc:
+            raise RuntimeError(
+                f"Failed to initialize rpi_ws281x on GPIO {self.pin}. "
+                "On Pi Zero 2 W, PWM/PCM requires root (run with sudo) and a supported pin "
+                "(e.g. GPIO 18 / pin 12, GPIO 12 / pin 32, or GPIO 21 / pin 40)."
+            ) from exc
 
     def _init_pio(self):
         # 1. Claim an available PIO state machine
@@ -287,6 +353,20 @@ class WS2812BStrip:
                 budget_ma = max(0.0, self.max_current_ma - idle_ma)
                 scale = budget_ma / led_ma
 
+        if self.backend == "rpi_ws281x":
+            ws_strip = self._ws_strip
+            ws_color = self._ws_color
+            if scale < 1.0:
+                for i, (r, g, b) in enumerate(pixels):
+                    ws_strip.setPixelColor(
+                        i, ws_color(int(r * scale), int(g * scale), int(b * scale))
+                    )
+            else:
+                for i, (r, g, b) in enumerate(pixels):
+                    ws_strip.setPixelColor(i, ws_color(r, g, b))
+            ws_strip.show()
+            return
+
         put_args = self._put_args
         fd = self.fd
         ioctl = fcntl.ioctl
@@ -321,6 +401,8 @@ class WS2812BStrip:
         time.sleep(0.0003)
 
     def close(self):
+        if self._ws_strip is not None:
+            self._ws_strip = None
         if self.fd is not None:
             if self.sm is not None:
                 try:
