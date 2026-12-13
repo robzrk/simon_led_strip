@@ -42,7 +42,7 @@ from first_led_red import (
     get_window_geometry,
 )
 
-AUDIO_PIN = 18 if HAS_RP1_PIO else 17  # Pi 5: GPIO18 (pin 12); Pi Zero 2 W: GPIO17 (pin 11)
+AUDIO_PIN = 18 if HAS_RP1_PIO else 21  # Pi 5: GPIO18 (pin 12); Pi Zero 2 W: GPIO21 (pin 40)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PDM_BIN = os.path.join(SCRIPT_DIR, "pio_pdm_audio")
 GPIO_PDM_BIN = os.path.join(SCRIPT_DIR, "gpio_pdm_audio")
@@ -1079,7 +1079,7 @@ def main():
     if audio_backend == "pio":
         audio_desc = f"GPIO{args.audio_pin} 4 MHz DMA PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
     elif audio_backend == "gpio-pdm":
-        audio_desc = f"GPIO{args.audio_pin} (pin 11) 1 MHz RT PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
+        audio_desc = f"GPIO{args.audio_pin} 1 MHz RT PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
     elif audio_backend in ("pw-play", "aplay"):
         audio_desc = f"{audio_backend} (HDMI/Bluetooth/USB) @ volume {args.volume:.0f}/100"
     else:

@@ -30,7 +30,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-#define DEFAULT_GPIO 17
+#define DEFAULT_GPIO 21
 #define DEFAULT_SAMPLE_RATE 22050
 #define DEFAULT_GAIN 0.50f
 #define PDM_BIT_RATE_HZ 1000000.0  /* 1.0 MHz PDM bit rate -> OSR ~45 @ 22050 Hz */
