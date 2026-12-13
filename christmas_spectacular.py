@@ -42,9 +42,10 @@ from first_led_red import (
     get_window_geometry,
 )
 
-AUDIO_PIN = 18
+AUDIO_PIN = 18 if HAS_RP1_PIO else 17  # Pi 5: GPIO18 (pin 12); Pi Zero 2 W: GPIO17 (pin 11)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PDM_BIN = os.path.join(SCRIPT_DIR, "pio_pdm_audio")
+GPIO_PDM_BIN = os.path.join(SCRIPT_DIR, "gpio_pdm_audio")
 
 # WS2812B-tuned festive colors (warm gold & orange so they never look greenish)
 RED = (255, 0, 0)
@@ -849,6 +850,11 @@ def _start_audio_process(audio_backend, audio_pin, pdm_gain):
             [PDM_BIN, str(audio_pin), str(SAMPLE_RATE), f"{pdm_gain:.4f}"],
             stdin=subprocess.PIPE,
         )
+    if audio_backend == "gpio-pdm":
+        return subprocess.Popen(
+            [GPIO_PDM_BIN, str(audio_pin), str(SAMPLE_RATE), f"{pdm_gain:.4f}"],
+            stdin=subprocess.PIPE,
+        )
     if audio_backend == "pw-play":
         cmd = [
             "pw-play",
@@ -1030,11 +1036,16 @@ def main():
     if not (10 <= args.brightness <= 100):
         parser.error("--brightness must be between 10 and 100")
 
-    # Select audio backend automatically: Pi 5 RP1 PIO PDM, or PipeWire/ALSA on Pi Zero 2 W
+    # Select audio backend automatically:
+    #   - Pi 5: RP1 PIO PDM (pio_pdm_audio)
+    #   - Pi Zero 2 W: real-time /dev/gpiomem PDM (gpio_pdm_audio) on GPIO17 (pin 11),
+    #     falling back to PipeWire / ALSA if gpio_pdm_audio is not built.
     if args.no_audio:
         audio_backend = "none"
     elif HAS_RP1_PIO and os.path.exists(PDM_BIN):
         audio_backend = "pio"
+    elif os.path.exists("/dev/gpiomem") and os.path.exists(GPIO_PDM_BIN):
+        audio_backend = "gpio-pdm"
     elif shutil.which("pw-play"):
         audio_backend = "pw-play"
     elif shutil.which("aplay"):
@@ -1067,6 +1078,8 @@ def main():
     )
     if audio_backend == "pio":
         audio_desc = f"GPIO{args.audio_pin} 4 MHz DMA PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
+    elif audio_backend == "gpio-pdm":
+        audio_desc = f"GPIO{args.audio_pin} (pin 11) 1 MHz RT PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
     elif audio_backend in ("pw-play", "aplay"):
         audio_desc = f"{audio_backend} (HDMI/Bluetooth/USB) @ volume {args.volume:.0f}/100"
     else:
