@@ -18,6 +18,7 @@ import argparse
 import ctypes
 import fcntl
 import os
+import subprocess
 import sys
 import time
 
@@ -231,6 +232,32 @@ class WS2812BStrip:
             self._init_rpi_ws281x()
 
     def _init_rpi_ws281x(self):
+        # On Pi Zero 2 W / Pi 3 / Pi 4, PWM/PCM requires root (/dev/mem).
+        # If passwordless sudo is configured, transparently re-exec under sudo
+        # so the user can run `python3 holiday_window.py` without typing sudo.
+        if (
+            os.geteuid() != 0
+            and self.pin != 10
+            and not os.environ.get("LED_STRIP_AUTO_SUDO")
+        ):
+            try:
+                res = subprocess.run(
+                    ["sudo", "-n", "true"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3,
+                )
+                if res.returncode == 0:
+                    env = os.environ.copy()
+                    env["LED_STRIP_AUTO_SUDO"] = "1"
+                    os.execvpe(
+                        "sudo",
+                        ["sudo", "-n", "-E", sys.executable, *sys.argv],
+                        env,
+                    )
+            except (OSError, subprocess.SubprocessError):
+                pass
+
         try:
             ws = _import_rpi_ws281x()
         except ImportError as exc:
