@@ -1,0 +1,15 @@
+[Unit]
+Description=WS2812B Interactive LED Playground
+After=default.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/rzirkel/simon_led_strip
+ExecStart=/usr/bin/python3 /home/rzirkel/simon_led_strip/led_playground.py
+Nice=-10
+Restart=on-failure
+RestartSec=2
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=default.target

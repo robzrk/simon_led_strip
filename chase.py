@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Move a lit pixel (or a 1-5 LED block with --step) along a WS2812B strip.
+"""Move a lit pixel (or an N-LED block with --step) along a WS2812B strip.
 
-Safety: at most 5 LEDs are lit at any moment.
+Power: powered from an external 5V 10A supply with an 8A software current cap
+enforced in WS2812BStrip.
 """
 
 import argparse
@@ -14,7 +15,7 @@ try:
 except ImportError:  # Fall back to the X11 color database below.
     webcolors = None
 
-from first_led_red import GPIO_PIN, MAX_ACTIVE_LEDS, NUM_LEDS, WS2812BStrip
+from first_led_red import GPIO_PIN, NUM_LEDS, WS2812BStrip
 
 # Names added in CSS Color 4 that are not in CSS3 or older X11 databases.
 EXTRA_COLORS = {
@@ -132,7 +133,7 @@ def frame_starts(num_leds, step, pingpong, rounds):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Move one lit pixel (or a 1-5 LED block with --step) along the strip."
+        description="Move one lit pixel (or an N-LED block with --step) along the strip."
     )
     parser.add_argument(
         "--pin",
@@ -156,8 +157,8 @@ def main():
         "--step",
         type=int,
         default=1,
-        help=f"LEDs to advance per frame; each frame lights a block of this many "
-        f"adjacent LEDs so every LED is covered (1-{MAX_ACTIVE_LEDS}) (default: 1)",
+        help="LEDs to advance per frame; each frame lights a block of this many "
+        "adjacent LEDs so every LED is covered (1..num-leds) (default: 1)",
     )
     parser.add_argument(
         "--pingpong",
@@ -182,10 +183,9 @@ def main():
         parser.error("--num-leds must be at least 1")
     if args.delay < 0:
         parser.error("--delay must be non-negative")
-    if not 1 <= args.step <= MAX_ACTIVE_LEDS:
+    if not 1 <= args.step <= args.num_leds:
         parser.error(
-            f"--step must be between 1 and {MAX_ACTIVE_LEDS}; larger jumps "
-            "would skip LEDs or exceed the 5-LED safety limit"
+            f"--step must be between 1 and {args.num_leds}"
         )
     if args.rounds is not None:
         if not args.pingpong:
@@ -198,9 +198,7 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
 
-    strip = WS2812BStrip(
-        pin=args.pin, num_leds=args.num_leds, max_active=MAX_ACTIVE_LEDS
-    )
+    strip = WS2812BStrip(pin=args.pin, num_leds=args.num_leds)
     completed = False
 
     try:

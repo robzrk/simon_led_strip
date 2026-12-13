@@ -5,8 +5,13 @@ WS2812B LED Strip controller for Raspberry Pi 5 using RP1 PIO (/dev/pio0).
 Hardware details:
 - GPIO Pin: 17 (BCM, physical pin 11) via a 330 ohm series resistor
   (GPIO4 on this Pi is damaged/shorted low, so the strip was moved to GPIO17)
-- Strip: WS2812B ECO IC RGB Pixel LED Strip (16.4 ft / 5m, 300 LEDs)
-- Power Rule: NEVER turn on more than 5 LEDs at a time (powered from Pi 5V rail).
+- Strip: WS2812B ECO IC RGB Pixel LED Strip (277 LEDs installed around the
+  outside of a window, starting halfway up the left side going clockwise:
+  40 left-upper + 59 top + 79 right + 59 bottom + 40 left-lower)
+- Power: External 5V 10A power supply (strip 5V is NOT connected to the Pi's 5V
+  rail; Pi GND pin 6 shares a common ground with the strip and 5V supply).
+- Power Safety: WS2812BStrip enforces a software current limit (default 8A)
+  so all 277 LEDs can light safely without overloading the 10A supply.
 """
 
 import argparse
@@ -16,10 +21,24 @@ import os
 import sys
 import time
 
-# Safety constants
+from window_geometry import (
+    BOTTOM_LEDS,
+    LEFT_LEDS,
+    LEFT_LOWER_LEDS,
+    LEFT_UPPER_LEDS,
+    NUM_LEDS,
+    RIGHT_LEDS,
+    TOP_LEDS,
+    WindowGeometry,
+    get_window_geometry,
+)
+
+# Hardware & power-budget constants
 GPIO_PIN = 17
-NUM_LEDS = 300          # 16.4 ft strip at 60 LEDs/m = 300 addressable pixels
-MAX_ACTIVE_LEDS = 5     # STRICT SAFETY RULE: Never turn on more than 5 LEDs at a time!
+MAX_ACTIVE_LEDS = NUM_LEDS
+MAX_CURRENT_MA = 8000   # 8A continuous cap for the external 5V 10A power supply
+LED_CHANNEL_MAX_MA = 20.0  # ~20 mA per R/G/B channel at 255 (~60 mA full white)
+LED_IDLE_MA = 1.0          # ~1 mA quiescent current per WS2812B IC
 
 # RP1 PIO ioctl definitions from <misc/rp1_pio_if.h>
 PIO_IOC_MAGIC = 102
@@ -147,7 +166,7 @@ PIO_IOC_GPIO_SET_FUNCTION = _IOW(PIO_IOC_MAGIC, 51, rp1_gpio_set_function_args)
 class WS2812BStrip:
     """
     Controls a WS2812B LED strip via Raspberry Pi 5's RP1 PIO hardware.
-    Enforces a strict hardware safety limit on the maximum number of active LEDs.
+    Enforces a software current limit (default 8A) for the external 5V 10A supply.
     """
 
     # Standard Pico / RP1 PIO WS2812 program (T1=2, T2=5, T3=3 -> 10 cycles/bit)
@@ -158,10 +177,17 @@ class WS2812BStrip:
         0xA442,  # 3: nop            side 0 [4]
     ]
 
-    def __init__(self, pin=GPIO_PIN, num_leds=NUM_LEDS, max_active=MAX_ACTIVE_LEDS):
+    def __init__(
+        self,
+        pin=GPIO_PIN,
+        num_leds=NUM_LEDS,
+        max_active=None,
+        max_current_ma=MAX_CURRENT_MA,
+    ):
         self.pin = pin
         self.num_leds = num_leds
         self.max_active = max_active
+        self.max_current_ma = max_current_ma
         self.pixels = [(0, 0, 0)] * num_leds
 
         self.fd = os.open("/dev/pio0", os.O_RDWR)
@@ -237,26 +263,46 @@ class WS2812BStrip:
         self.pixels = [(0, 0, 0)] * self.num_leds
 
     def show(self, count=None):
-        # SAFETY CHECK: Never allow more than `max_active` LEDs to be non-zero at a time!
-        active_count = sum(1 for (r, g, b) in self.pixels if (r or g or b))
-        if active_count > self.max_active:
-            raise RuntimeError(
-                f"SAFETY VIOLATION: Attempted to turn on {active_count} LEDs! "
-                f"Maximum allowed is {self.max_active} when powered from the Pi's 5V supply."
-            )
+        if self.max_active is not None:
+            active_count = sum(1 for (r, g, b) in self.pixels if (r or g or b))
+            if active_count > self.max_active:
+                raise RuntimeError(
+                    f"SAFETY VIOLATION: Attempted to turn on {active_count} LEDs; "
+                    f"maximum allowed is {self.max_active}."
+                )
 
         if count is None or count >= self.num_leds:
             pixels = self.pixels
         else:
             pixels = self.pixels[: max(0, int(count))]
 
+        # Software current limiter: scale brightness proportionally if the frame
+        # would exceed max_current_ma (default 8A for the 5V 10A supply).
+        scale = 1.0
+        if self.max_current_ma is not None and pixels:
+            idle_ma = len(pixels) * LED_IDLE_MA
+            channel_sum = sum(r + g + b for r, g, b in pixels)
+            led_ma = channel_sum * (LED_CHANNEL_MAX_MA / 255.0)
+            if idle_ma + led_ma > self.max_current_ma and led_ma > 0.0:
+                budget_ma = max(0.0, self.max_current_ma - idle_ma)
+                scale = budget_ma / led_ma
+
         put_args = self._put_args
         fd = self.fd
         ioctl = fcntl.ioctl
-        for r, g, b in pixels:
-            # WS2812B uses GRB byte order, shifted left by 8 bits for 32-bit MSB-first PIO shift
-            put_args.data = ((g << 16) | (r << 8) | b) << 8
-            ioctl(fd, PIO_IOC_SM_PUT, put_args)
+        if scale < 1.0:
+            for r, g, b in pixels:
+                r = int(r * scale)
+                g = int(g * scale)
+                b = int(b * scale)
+                # WS2812B uses GRB byte order, shifted left by 8 bits for 32-bit MSB-first PIO shift
+                put_args.data = ((g << 16) | (r << 8) | b) << 8
+                ioctl(fd, PIO_IOC_SM_PUT, put_args)
+        else:
+            for r, g, b in pixels:
+                # WS2812B uses GRB byte order, shifted left by 8 bits for 32-bit MSB-first PIO shift
+                put_args.data = ((g << 16) | (r << 8) | b) << 8
+                ioctl(fd, PIO_IOC_SM_PUT, put_args)
 
         # Wait for the state machine to consume every queued word. Do NOT use
         # PIO_IOC_SM_DRAIN_TX here: it empties the FIFO by pulling and
@@ -322,7 +368,7 @@ def main():
     )
     args = parser.parse_args()
 
-    strip = WS2812BStrip(pin=args.pin, num_leds=NUM_LEDS, max_active=MAX_ACTIVE_LEDS)
+    strip = WS2812BStrip(pin=args.pin, num_leds=NUM_LEDS)
     try:
         # Clear all LEDs first, then turn on ONLY the first LED (index 0) in RED
         strip.clear()
