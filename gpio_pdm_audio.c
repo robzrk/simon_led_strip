@@ -252,10 +252,9 @@ static int run_hw_pcm_pdm(int sample_rate, float gain) {
         int16_t raw = g_ring[r & RING_MASK];
         atomic_store_explicit(&g_read_idx, r + 1, memory_order_release);
 
-        float x = (float)raw * scale;
-        /* Smooth tanh loudness boost (+8 dB body gain) while keeping
-         * the 2nd-order Sigma-Delta modulator strictly within [-0.64, +0.64]. */
-        float target = 0.64f * tanhf(x * 3.8f);
+        float target = (float)raw * scale;
+        if (target > 0.62f) target = 0.62f;
+        else if (target < -0.62f) target = -0.62f;
         float delta = (target - prev_sample) * inv_osr;
         float cur = prev_sample;
 
