@@ -1079,7 +1079,7 @@ def main():
     if audio_backend == "pio":
         audio_desc = f"GPIO{args.audio_pin} 4 MHz DMA PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
     elif audio_backend == "gpio-pdm":
-        audio_desc = f"GPIO{args.audio_pin} 1 MHz RT PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
+        audio_desc = f"GPIO{args.audio_pin} (pin 40) 1.92 MHz HW PCM PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
     elif audio_backend in ("pw-play", "aplay"):
         audio_desc = f"{audio_backend} (HDMI/Bluetooth/USB) @ volume {args.volume:.0f}/100"
     else:
