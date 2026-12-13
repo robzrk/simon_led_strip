@@ -22,6 +22,7 @@ import bisect
 import math
 import os
 import random
+import shutil
 import signal
 import subprocess
 import threading
@@ -29,15 +30,17 @@ import time
 
 from first_led_red import (
     GPIO_PIN as LED_PIN,
+    HAS_RP1_PIO,
     NUM_LEDS,
     WS2812BStrip,
     get_window_geometry,
 )
 from superkitties_songs import SAMPLE_RATE, SUPERKITTIES_SONGS, render_song_audio
 
-AUDIO_PIN = 18
+AUDIO_PIN = 18 if HAS_RP1_PIO else 21  # Pi 5: GPIO18 (pin 12); Pi Zero 2 W: GPIO21 (pin 40)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PDM_BIN = os.path.join(SCRIPT_DIR, "pio_pdm_audio")
+GPIO_PDM_BIN = os.path.join(SCRIPT_DIR, "gpio_pdm_audio")
 
 # Vibrant WS2812B-tuned SuperKitties character & Kittydale colors
 GINNY_PINK = (255, 10, 125)      # Ginny: hot magenta-pink
@@ -668,6 +671,41 @@ class SuperKittiesRenderer:
         strip.show()
 
 
+def _start_audio_process(audio_backend, audio_pin, pdm_gain):
+    if audio_backend == "none":
+        return None
+    if audio_backend == "pio":
+        return subprocess.Popen(
+            [PDM_BIN, str(audio_pin), str(SAMPLE_RATE), f"{pdm_gain:.4f}"],
+            stdin=subprocess.PIPE,
+        )
+    if audio_backend == "gpio-pdm":
+        return subprocess.Popen(
+            [GPIO_PDM_BIN, str(audio_pin), str(SAMPLE_RATE), f"{pdm_gain:.4f}"],
+            stdin=subprocess.PIPE,
+        )
+    if audio_backend == "pw-play":
+        cmd = [
+            "pw-play", "--raw", "--rate", str(SAMPLE_RATE),
+            "--channels", "1", "--format", "s16", "-",
+        ]
+        env = os.environ.copy()
+        sudo_user = os.environ.get("SUDO_USER")
+        sudo_uid = os.environ.get("SUDO_UID")
+        if os.geteuid() == 0 and sudo_user and sudo_uid:
+            env["XDG_RUNTIME_DIR"] = f"/run/user/{sudo_uid}"
+            cmd = ["sudo", "-u", sudo_user, f"XDG_RUNTIME_DIR=/run/user/{sudo_uid}", *cmd]
+        else:
+            env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+        return subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
+    if audio_backend == "aplay":
+        return subprocess.Popen(
+            ["aplay", "-q", "-f", "S16_LE", "-r", str(SAMPLE_RATE), "-c", "1"],
+            stdin=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+    return None
+
+
 def play_song(
     strip,
     renderer,
@@ -678,8 +716,10 @@ def play_song(
     pdm_gain,
     stop_flag,
     max_seconds=None,
+    audio_backend="pio",
+    volume=100.0,
 ):
-    """Synthesize and play one SuperKitties song with synchronized PDM audio + 277 LEDs."""
+    """Synthesize and play one SuperKitties song with synchronized audio + 277 LEDs."""
     pcm_bytes, timeline, total_s = render_song_audio(song)
     full_song_s = total_s
     if max_seconds is not None and max_seconds < total_s:
@@ -691,6 +731,12 @@ def play_song(
         if fade_len > 1:
             arr[-fade_len:] *= np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
         pcm_bytes = arr.astype("<i2").tobytes()
+
+    if audio_backend in ("pw-play", "aplay") and volume < 99.5:
+        import numpy as np
+        arr = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32)
+        arr *= max(0.01, min(1.0, volume / 100.0))
+        pcm_bytes = np.clip(arr, -32768, 32767).astype("<i2").tobytes()
 
     starts = [ev["start"] for ev in timeline]
     renderer.reset_for_song(song.get("palette", "superkitties"), song_num=song_num)
@@ -704,16 +750,15 @@ def play_song(
         flush=True,
     )
 
-    proc = subprocess.Popen(
-        [PDM_BIN, str(audio_pin), str(SAMPLE_RATE), f"{pdm_gain:.4f}"],
-        stdin=subprocess.PIPE,
-    )
+    proc = _start_audio_process(audio_backend, audio_pin, pdm_gain)
 
     def _feed_audio():
+        if proc is None or proc.stdin is None:
+            return
         try:
             proc.stdin.write(pcm_bytes)
             proc.stdin.close()
-        except BrokenPipeError:
+        except (BrokenPipeError, OSError):
             pass
 
     feeder = threading.Thread(target=_feed_audio, daemon=True)
@@ -740,12 +785,13 @@ def play_song(
             if sleep_for > 0.002:
                 time.sleep(sleep_for)
     finally:
-        if stop_flag["stop"] and proc.poll() is None:
-            proc.terminate()
-        try:
-            proc.wait(timeout=2.0)
-        except subprocess.TimeoutExpired:
-            proc.kill()
+        if proc is not None:
+            if stop_flag["stop"] and proc.poll() is None:
+                proc.terminate()
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
         feeder.join(timeout=1.0)
 
 
@@ -765,8 +811,8 @@ def main():
     parser.add_argument(
         "--volume",
         type=float,
-        default=85.0,
-        help="Polyphonic PDM audio volume from 1 (quietest) to 100 (loudest), default: 85",
+        default=100.0,
+        help="Polyphonic PDM audio volume from 1 (quietest) to 100 (loudest), default: 100",
     )
     parser.add_argument(
         "--brightness",
@@ -792,17 +838,30 @@ def main():
         action="store_true",
         help="Loop the 5-minute SuperKitties spectacular continuously until Ctrl+C",
     )
+    parser.add_argument(
+        "--no-audio",
+        action="store_true",
+        help="Run synchronized light show silently without audio playback",
+    )
     args = parser.parse_args()
 
-    if not os.path.exists(PDM_BIN):
-        raise SystemExit(
-            f"Missing {PDM_BIN}. Compile it with:\n"
-            f"  gcc -O3 -I/usr/include/piolib pio_pdm_audio.c -lpio -lm -o pio_pdm_audio"
-        )
     if not (1.0 <= args.volume <= 100.0):
         parser.error("--volume must be between 1 and 100")
     if not (10 <= args.brightness <= 100):
         parser.error("--brightness must be between 10 and 100")
+
+    if args.no_audio:
+        audio_backend = "none"
+    elif HAS_RP1_PIO and os.path.exists(PDM_BIN):
+        audio_backend = "pio"
+    elif os.path.exists("/dev/gpiomem") and os.path.exists(GPIO_PDM_BIN):
+        audio_backend = "gpio-pdm"
+    elif shutil.which("pw-play"):
+        audio_backend = "pw-play"
+    elif shutil.which("aplay"):
+        audio_backend = "aplay"
+    else:
+        audio_backend = "none"
 
     stop_flag = {"stop": False}
 
@@ -827,9 +886,15 @@ def main():
     print(
         f"  LEDs:  GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (8A current cap)"
     )
-    print(
-        f"  Audio: GPIO{args.audio_pin} 4 MHz 2nd-Order DMA PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
-    )
+    if audio_backend == "pio":
+        audio_desc = f"GPIO{args.audio_pin} 4 MHz DMA PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
+    elif audio_backend == "gpio-pdm":
+        audio_desc = f"GPIO{args.audio_pin} (pin 40) 1.92 MHz HW PCM PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
+    elif audio_backend in ("pw-play", "aplay"):
+        audio_desc = f"{audio_backend} (HDMI/Bluetooth/USB) @ volume {args.volume:.0f}/100"
+    else:
+        audio_desc = "silent (--no-audio / no audio backend)"
+    print(f"  Audio: {audio_desc}")
     print("  Press Ctrl+C anytime to stop.")
     print("=" * 68, flush=True)
 
@@ -848,6 +913,8 @@ def main():
                     pdm_gain,
                     stop_flag,
                     max_seconds=args.preview,
+                    audio_backend=audio_backend,
+                    volume=args.volume,
                 )
                 if idx < len(playlist) and not stop_flag["stop"]:
                     t0 = time.monotonic()

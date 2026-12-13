@@ -95,65 +95,68 @@ BASS_NOTE = {
 def _make_theme_song():
     """Song 1: SuperKitties Theme Song (Key of Bm / D Major, 126 BPM, ~38s).
 
-    Cross-checked: SongData (126 BPM, D Major) + Chordify x3 (Bm, F#m, G, A, E).
+    Strict 4/4 bar-aligned funk-pop superhero theme (every phrase = multiple of 4 beats).
     """
     def _hook(fx):
+        # 4.0 beats: "Su-per-Kit-ties! (rest) Meow!"
         return [
-            # "Su-per-Kit-ties! Meow!"
             ("B4", 0.5, "Bm", fx), ("D5", 0.5, "Bm", fx),
             ("E5", 0.5, "G", fx), ("F#5", 1.0, "F#m", fx),
             ("REST", 0.5, None, "rest"),
-            ("A5", 0.5, "A", "whole_strip_snap"), ("B5", 1.5, "Bm", "whole_strip_snap"),
+            ("B5", 1.0, "Bm", "whole_strip_snap"),
         ]
 
     def _chorus(fx_a, fx_b, fx_c):
+        # 16.0 beats (4 bars of 4/4)
         return [
-            # "When there's cha-os in the air,"
+            # Bar 1 (4.0): "When there's cha-os in the air,"
             ("F#5", 0.5, "Bm", fx_a), ("F#5", 0.5, "Bm", fx_a),
             ("E5", 0.5, "Bm", fx_a), ("D5", 0.5, "Bm", fx_a),
             ("B4", 0.5, "G", fx_a), ("D5", 0.5, "G", fx_a), ("E5", 1.0, "G", fx_a),
-            # "Don't you wor-ry, don't de-spair,"
+            # Bar 2 (4.0): "Don't you wor-ry, don't de-spair,"
             ("F#5", 0.5, "D", fx_b), ("F#5", 0.5, "D", fx_b),
             ("E5", 0.5, "D", fx_b), ("D5", 0.5, "D", fx_b),
             ("B4", 0.5, "A", fx_b), ("D5", 0.5, "A", fx_b), ("F#5", 1.0, "A", fx_b),
-            # "E-vil-do-ers best be-ware, they're"
+            # Bar 3 (4.0): "E-vil-do-ers best be-ware, they're"
             ("G5", 0.5, "G", fx_c), ("G5", 0.5, "G", fx_c),
             ("F#5", 0.5, "G", fx_c), ("E5", 0.5, "Em", fx_c),
             ("D5", 0.5, "Em", fx_c), ("E5", 0.5, "F#7", fx_c), ("F#5", 1.0, "F#7", fx_c),
-        ] + _hook(fx_a)
+        ] + _hook(fx_a)  # Bar 4 (4.0)
 
     notes = (
         [
-            # Intro: "Kit-ty cat, kit-ty cat! Kit-ty cat, kit-ty cat!"
+            # Bar 1 (4.0): "Kit-ty cat! (rest) Kit-ty cat! (rest)"
             ("B4", 0.5, "Bm", "kitty_comm_alert"), ("D5", 0.5, "Bm", "kitty_comm_alert"),
-            ("B4", 1.0, "Bm", "kitty_comm_alert"),
+            ("B4", 0.5, "Bm", "kitty_comm_alert"), ("REST", 0.5, None, "rest"),
             ("B4", 0.5, "Bm", "kitty_comm_alert"), ("D5", 0.5, "Bm", "kitty_comm_alert"),
-            ("B4", 1.0, "Bm", "kitty_comm_alert"),
+            ("B4", 0.5, "Bm", "kitty_comm_alert"), ("REST", 0.5, None, "rest"),
         ]
-        + _hook("kitty_laser")
-        + _chorus("kitty_laser", "kittydale_squad", "dark_ends_to_mid")
+        + _hook("kitty_laser")  # Bar 2 (4.0)
+        + _chorus("kitty_laser", "kittydale_squad", "dark_ends_to_mid")  # Bars 3-6 (16.0)
         + [
-            # Bridge: "Oh yeah! Meow! Meow! Meow! Meow!" (4-Kitty Spotlight!)
-            ("F#5", 0.5, "Bm", "kitty_callout_ginny"), ("D5", 1.5, "Bm", "kitty_callout_ginny"),
-            ("G5", 0.5, "G", "kitty_callout_sparks"), ("E5", 1.5, "G", "kitty_callout_sparks"),
-            ("A5", 0.5, "A", "kitty_callout_buddy"), ("F#5", 1.5, "A", "kitty_callout_buddy"),
+            # Bars 7-8 (8.0): 4-Kitty Spotlight Bridge ("Meow! Meow! Meow! Meow!")
+            ("F#5", 0.5, "Bm", "kitty_callout_ginny"), ("D5", 1.0, "Bm", "kitty_callout_ginny"), ("REST", 0.5, None, "rest"),
+            ("G5", 0.5, "G", "kitty_callout_sparks"), ("E5", 1.0, "G", "kitty_callout_sparks"), ("REST", 0.5, None, "rest"),
+            ("A5", 0.5, "A", "kitty_callout_buddy"), ("F#5", 1.0, "A", "kitty_callout_buddy"), ("REST", 0.5, None, "rest"),
             ("B5", 0.5, "Bm", "kitty_callout_bitsy"), ("F#5", 1.5, "F#m", "kitty_callout_bitsy"),
         ]
-        + _chorus("paws_claws_slash", "fireworks_starburst", "dark_ends_to_mid")
+        + _chorus("paws_claws_slash", "fireworks_starburst", "dark_ends_to_mid")  # Bars 9-12 (16.0)
         + [
-            # Outro: "They're brave! They're smart! They're strong! They're kind!"
-            ("D5", 0.5, "D", "kitty_callout_ginny"), ("F#5", 1.5, "D", "kitty_callout_ginny"),
-            ("E5", 0.5, "E", "kitty_callout_sparks"), ("G#5", 1.5, "E", "kitty_callout_sparks"),
-            ("F#5", 0.5, "F#m", "kitty_callout_buddy"), ("A5", 1.5, "F#m", "kitty_callout_buddy"),
+            # Bars 13-14 (8.0): "They're brave! They're smart! They're strong! They're kind!"
+            ("D5", 0.5, "D", "kitty_callout_ginny"), ("F#5", 1.0, "D", "kitty_callout_ginny"), ("REST", 0.5, None, "rest"),
+            ("E5", 0.5, "E", "kitty_callout_sparks"), ("G#5", 1.0, "E", "kitty_callout_sparks"), ("REST", 0.5, None, "rest"),
+            ("F#5", 0.5, "F#m", "kitty_callout_buddy"), ("A5", 1.0, "F#m", "kitty_callout_buddy"), ("REST", 0.5, None, "rest"),
             ("G5", 0.5, "G", "kitty_callout_bitsy"), ("B5", 1.5, "G", "kitty_callout_bitsy"),
-            # "And with their ta-lents com-bined, they're Su-per-Kit-ties, MEOW!"
+            # Bar 15 (4.0): "And with their ta-lents com-bined,"
             ("A5", 0.5, "A", "supurr_charge_rise"), ("A5", 0.5, "A", "supurr_charge_rise"),
             ("G5", 0.5, "A", "supurr_charge_rise"), ("F#5", 0.5, "A", "supurr_charge_rise"),
             ("E5", 0.5, "G", "supurr_charge_rise"), ("D5", 0.5, "G", "supurr_charge_rise"),
             ("E5", 1.0, "A", "supurr_charge_rise"),
+            # Bars 16-17 (8.0): "They're Su-per-Kit-ties, MEOW!"
             ("B4", 0.5, "Bm", "fireworks_starburst"), ("D5", 0.5, "Bm", "fireworks_starburst"),
-            ("E5", 0.5, "G", "fireworks_starburst"), ("F#5", 0.5, "F#m", "fireworks_starburst"),
-            ("A5", 1.0, "A", "whole_strip_snap"), ("B5", 3.5, "Bm", "tonic_finale"),
+            ("E5", 0.5, "G", "fireworks_starburst"), ("F#5", 1.0, "F#m", "fireworks_starburst"),
+            ("REST", 0.5, None, "rest"), ("A5", 1.0, "A", "whole_strip_snap"),
+            ("B5", 4.0, "Bm", "tonic_finale"),
         ]
     )
     return {
@@ -169,57 +172,56 @@ def _make_theme_song():
 def _make_superkitty_call():
     """Song 2: SuperKitty Call (Key of Bb Minor, 144 BPM, ~36s).
 
-    Cross-checked: Tunebat + SongData (Bb Minor / A#m, 144 BPM).
-    The iconic transformation sequence heard in every episode!
+    Strict 4/4 bar-aligned transformation anthem!
     """
     def _alert_hook(fx):
-        # Iconic "Kit-ty cat, kit-ty cat! Kit-ty cat, kit-ty cat!" electronic call!
+        # 8.0 beats (2 bars): "Kit-ty cat! Kit-ty cat! It's the Su-per-Kit-ty Call!"
         return [
-            ("Bb4", 0.5, "Bbm", fx), ("Db5", 0.5, "Bbm", fx), ("F5", 1.0, "Bbm", fx),
-            ("Bb4", 0.5, "Bbm", fx), ("Db5", 0.5, "Bbm", fx), ("F5", 1.0, "Bbm", fx),
+            ("Bb4", 0.5, "Bbm", fx), ("Db5", 0.5, "Bbm", fx), ("F5", 0.5, "Bbm", fx), ("REST", 0.5, None, "rest"),
+            ("Bb4", 0.5, "Bbm", fx), ("Db5", 0.5, "Bbm", fx), ("F5", 0.5, "Bbm", fx), ("REST", 0.5, None, "rest"),
             ("Gb5", 0.5, "Gb", fx), ("F5", 0.5, "Gb", fx), ("Db5", 1.0, "Db", fx),
             ("Eb5", 0.5, "Ab", fx), ("Db5", 0.5, "Ab", fx), ("C5", 1.0, "F7", fx),
         ]
 
     notes = (
-        # Intro alert: "Kitty cat, kitty cat! It's the SuperKitty Call!"
-        _alert_hook("kitty_comm_alert")
-        + _alert_hook("kitty_laser")
+        _alert_hook("kitty_comm_alert")     # 8.0
+        + _alert_hook("kitty_laser")        # 8.0
         + [
-            # "A-dor-a-ble they may be,"
+            # Bar 1 (4.0): "A-dor-a-ble they may be,"
             ("F5", 0.5, "Bbm", "kittydale_squad"), ("F5", 0.5, "Bbm", "kittydale_squad"),
             ("Eb5", 0.5, "Bbm", "kittydale_squad"), ("Db5", 0.5, "Bbm", "kittydale_squad"),
             ("Bb4", 0.5, "Gb", "kittydale_squad"), ("Db5", 0.5, "Gb", "kittydale_squad"),
             ("Eb5", 1.0, "Gb", "kittydale_squad"),
-            # "But trou-ble's no match, you'll see,"
+            # Bar 2 (4.0): "But trou-ble's no match, you'll see,"
             ("F5", 0.5, "Db", "kittydale_squad"), ("F5", 0.5, "Db", "kittydale_squad"),
             ("Eb5", 0.5, "Db", "kittydale_squad"), ("Db5", 0.5, "Db", "kittydale_squad"),
             ("C5", 0.5, "Ab", "kittydale_squad"), ("Db5", 0.5, "Ab", "kittydale_squad"),
             ("Eb5", 1.0, "Ab", "kittydale_squad"),
-            # "They're fe-lines who fear-less-ly re-spond to the call!"
+            # Bars 3-4 (8.0): "They're fe-lines who fear-less-ly re-spond to the call!"
             ("Gb5", 0.5, "Gb", "dark_ends_to_mid"), ("Gb5", 0.5, "Gb", "dark_ends_to_mid"),
             ("F5", 0.5, "Gb", "dark_ends_to_mid"), ("Eb5", 0.5, "Ebm", "dark_ends_to_mid"),
-            ("Db5", 0.5, "Ebm", "dark_ends_to_mid"), ("Eb5", 0.5, "F7", "dark_ends_to_mid"),
-            ("F5", 2.0, "F7", "supurr_charge_rise"),
+            ("Db5", 0.5, "Ebm", "dark_ends_to_mid"), ("Eb5", 0.5, "Ebm", "dark_ends_to_mid"),
+            ("F5", 1.0, "F7", "dark_ends_to_mid"),
+            ("F5", 1.0, "F7", "supurr_charge_rise"), ("Gb5", 1.0, "F7", "supurr_charge_rise"),
+            ("Ab5", 2.0, "Ab", "supurr_charge_rise"),
 
-            # Hero Suit-Up Roll Call! ("Ginny! Sparks! Buddy! And Bitsy!")
-            ("Bb5", 1.0, "Bbm", "kitty_callout_ginny"), ("F5", 1.0, "Bbm", "kitty_callout_ginny"),
-            ("Ab5", 1.0, "Ab", "kitty_callout_sparks"), ("Eb5", 1.0, "Ab", "kitty_callout_sparks"),
-            ("Gb5", 1.0, "Gb", "kitty_callout_buddy"), ("Db5", 1.0, "Gb", "kitty_callout_buddy"),
-            ("F5", 0.5, "F7", "kitty_callout_bitsy"), ("Gb5", 0.5, "F7", "kitty_callout_bitsy"),
-            ("Ab5", 1.0, "Ab", "kitty_callout_bitsy"),
-            ("Bb5", 2.0, "Bbm", "whole_strip_snap"),
+            # Bars 5-6 (8.0): Hero Suit-Up Roll Call! ("Gin-ny! Sparks! Bud-dy! Bit-sy!")
+            ("Bb5", 0.5, "Bbm", "kitty_callout_ginny"), ("F5", 1.0, "Bbm", "kitty_callout_ginny"), ("REST", 0.5, None, "rest"),
+            ("Ab5", 0.5, "Ab", "kitty_callout_sparks"), ("Eb5", 1.0, "Ab", "kitty_callout_sparks"), ("REST", 0.5, None, "rest"),
+            ("Gb5", 0.5, "Gb", "kitty_callout_buddy"), ("Db5", 1.0, "Gb", "kitty_callout_buddy"), ("REST", 0.5, None, "rest"),
+            ("F5", 0.5, "F7", "kitty_callout_bitsy"), ("Ab5", 0.5, "Ab", "kitty_callout_bitsy"),
+            ("Bb5", 1.0, "Bbm", "whole_strip_snap"),
         ]
-        # Second full-power transformation reprise!
-        + _alert_hook("kitty_comm_alert")
-        + _alert_hook("kitty_laser")
+        + _alert_hook("kitty_comm_alert")   # 8.0
+        + _alert_hook("kitty_laser")        # 8.0
         + [
-            # Encore roll-call: "Ginny! Sparks! Buddy! Bitsy — SuperKitties, GO!"
-            ("Bb5", 1.0, "Bbm", "kitty_callout_ginny"), ("F5", 1.0, "Bbm", "kitty_callout_ginny"),
-            ("Ab5", 1.0, "Ab", "kitty_callout_sparks"), ("Eb5", 1.0, "Ab", "kitty_callout_sparks"),
-            ("Gb5", 1.0, "Gb", "kitty_callout_buddy"), ("Db5", 1.0, "Gb", "kitty_callout_buddy"),
-            ("F5", 0.5, "F7", "kitty_callout_bitsy"), ("Gb5", 0.5, "F7", "kitty_callout_bitsy"),
-            ("Ab5", 1.0, "Ab", "kitty_callout_bitsy"),
+            # Bars 7-8 (8.0): Encore Roll Call!
+            ("Bb5", 0.5, "Bbm", "kitty_callout_ginny"), ("F5", 1.0, "Bbm", "kitty_callout_ginny"), ("REST", 0.5, None, "rest"),
+            ("Ab5", 0.5, "Ab", "kitty_callout_sparks"), ("Eb5", 1.0, "Ab", "kitty_callout_sparks"), ("REST", 0.5, None, "rest"),
+            ("Gb5", 0.5, "Gb", "kitty_callout_buddy"), ("Db5", 1.0, "Gb", "kitty_callout_buddy"), ("REST", 0.5, None, "rest"),
+            ("F5", 0.5, "F7", "kitty_callout_bitsy"), ("Ab5", 0.5, "Ab", "kitty_callout_bitsy"),
+            ("Bb5", 1.0, "Bbm", "whole_strip_snap"),
+            # Bars 9-10 (8.0): "Su-per-Kit-ties, GO!"
             ("F5", 0.5, "Bbm", "fireworks_starburst"), ("Gb5", 0.5, "Gb", "fireworks_starburst"),
             ("Ab5", 0.5, "Ab", "fireworks_starburst"), ("Bb5", 0.5, "Bbm", "fireworks_starburst"),
             ("Db6", 1.0, "Db", "supurr_charge_rise"), ("C6", 1.0, "F7", "supurr_charge_rise"),
@@ -239,51 +241,53 @@ def _make_superkitty_call():
 def _make_oopsie_kitty():
     """Song 3: Oopsie Kitty — Bitsy's Dance Hit! (Key of C Major, 138 BPM, ~36s).
 
-    Cross-checked: Tunebat + Acapellas (C Major) + Chordify (C, Em, F, F7, G).
+    Strict 4/4 dance-pop groove (every phrase = 4.0 or 8.0 beats!).
     """
     def _oopsie_chorus(fx1, fx2):
+        # 16.0 beats (4 bars of 4/4)
         return [
-            # "I say, Oop-sie-kit-ty! Oop-sie-kit-ty!"
-            ("G4", 0.5, "C", fx1), ("C5", 0.5, "C", fx1),
-            ("E5", 0.5, "C", fx1), ("G5", 0.5, "C", fx1), ("E5", 1.0, "C", fx1),
-            ("D5", 0.5, "Em", fx1), ("E5", 0.5, "Em", fx1), ("G5", 0.5, "Em", fx1), ("E5", 1.5, "Em", fx1),
-            # "Got-ta keep it mov-in', Su-per-Kit-ties don't quit-y!"
-            ("F5", 0.5, "F", fx2), ("F5", 0.5, "F", fx2),
-            ("E5", 0.5, "F", fx2), ("D5", 0.5, "F", fx2),
-            ("C5", 0.5, "F7", fx2), ("D5", 0.5, "F7", fx2),
-            ("E5", 0.5, "G", fx2), ("D5", 0.5, "G", fx2), ("C5", 1.0, "C", fx2),
-            # "Oop-sie-kit-ty! Oop-sie-kit-ty! Brush it off, get back to sav-in' this ci-ty!"
-            ("E5", 0.5, "C", fx1), ("G5", 0.5, "C", fx1), ("A5", 0.5, "C", fx1), ("G5", 1.5, "C", fx1),
-            ("E5", 0.5, "Em", fx1), ("G5", 0.5, "Em", fx1), ("A5", 0.5, "Em", fx1), ("G5", 1.5, "Em", fx1),
+            # Bar 1 (4.0): "Oop-sie-kit-ty! (rest) Oop-sie-kit-ty!"
+            ("E5", 0.5, "C", fx1), ("G5", 0.5, "C", fx1), ("E5", 0.5, "C", fx1), ("C5", 0.5, "C", fx1),
+            ("D5", 0.5, "Em", fx1), ("E5", 0.5, "Em", fx1), ("G5", 0.5, "Em", fx1), ("E5", 0.5, "Em", fx1),
+            # Bar 2 (4.0): "Got-ta keep it mov-in', don't quit-y!"
+            ("F5", 0.5, "F", fx2), ("F5", 0.5, "F", fx2), ("E5", 0.5, "F", fx2), ("D5", 0.5, "F", fx2),
+            ("C5", 0.5, "G", fx2), ("D5", 0.5, "G", fx2), ("E5", 0.5, "G", fx2), ("C5", 0.5, "C", fx2),
+            # Bar 3 (4.0): "Oop-sie-kit-ty! Oop-sie-kit-ty!"
+            ("E5", 0.5, "C", fx1), ("G5", 0.5, "C", fx1), ("A5", 0.5, "C", fx1), ("G5", 0.5, "C", fx1),
+            ("E5", 0.5, "Em", fx1), ("G5", 0.5, "Em", fx1), ("A5", 0.5, "Em", fx1), ("G5", 0.5, "Em", fx1),
+            # Bar 4 (4.0): "Brush it off, back to sav-in' this ci-ty!"
             ("F5", 0.5, "F", fx2), ("E5", 0.5, "F", fx2), ("D5", 0.5, "F", fx2), ("C5", 0.5, "F", fx2),
-            ("D5", 0.5, "G", fx2), ("E5", 0.5, "G", fx2), ("D5", 0.5, "G", fx2), ("C5", 1.5, "C", "whole_strip_snap"),
+            ("D5", 0.5, "G", fx2), ("E5", 0.5, "G", fx2), ("C5", 1.0, "C", "whole_strip_snap"),
         ]
 
     verse = [
-        # "May-be you're feel-in' crank-y (Oop-sie kit-ty!), 'Cause you can't find your blan-kie (Oop-sie kit-ty!)"
+        # Bar 1 (4.0): "May-be you're feel-in' crank-y (Oop-sie!)"
         ("C5", 0.5, "C", "bitsy_boots_blast"), ("D5", 0.5, "C", "bitsy_boots_blast"),
         ("E5", 0.5, "C", "bitsy_boots_blast"), ("E5", 0.5, "C", "bitsy_boots_blast"),
         ("G5", 1.0, "Em", "bitsy_boots_blast"), ("E5", 1.0, "Em", "bitsy_boots_blast"),
+        # Bar 2 (4.0): "'Cause you can't find your blan-kie (Oop-sie!)"
         ("F5", 0.5, "F", "juggle_balls"), ("F5", 0.5, "F", "juggle_balls"),
         ("E5", 0.5, "F", "juggle_balls"), ("D5", 0.5, "F", "juggle_balls"),
         ("C5", 1.0, "G", "juggle_balls"), ("G4", 1.0, "G", "juggle_balls"),
-        # "Got me go-in' fas-ter than fast now, 'Cause I got that Bit-sy Boots blast now!"
+        # Bar 3 (4.0): "Got me go-in' fas-ter than fast now,"
         ("E5", 0.5, "C", "bitsy_boots_blast"), ("E5", 0.5, "C", "bitsy_boots_blast"),
         ("G5", 0.5, "C", "bitsy_boots_blast"), ("A5", 0.5, "Em", "bitsy_boots_blast"),
         ("G5", 1.0, "Em", "bitsy_boots_blast"), ("E5", 1.0, "Em", "bitsy_boots_blast"),
+        # Bar 4 (4.0): "'Cause I got that Bit-sy Boots blast now!"
         ("F5", 0.5, "F7", "supurr_charge_rise"), ("G5", 0.5, "F7", "supurr_charge_rise"),
         ("A5", 0.5, "F", "supurr_charge_rise"), ("G5", 0.5, "G", "supurr_charge_rise"),
         ("C6", 2.0, "C", "whole_strip_snap"),
     ]
 
     notes = (
-        _oopsie_chorus("bitsy_boots_blast", "whole_strip_snap")
-        + verse
-        + _oopsie_chorus("bitsy_boots_blast", "fireworks_starburst")
+        _oopsie_chorus("bitsy_boots_blast", "whole_strip_snap")     # 16.0
+        + verse                                                     # 16.0
+        + _oopsie_chorus("bitsy_boots_blast", "fireworks_starburst")  # 16.0
         + [
-            # "O-o-o-o-oop-sie kit-ty!" finale
+            # Bars 13-14 (8.0): "O-o-o-o-oop-sie kit-ty!" finale
             ("G5", 0.5, "F", "bitsy_boots_blast"), ("A5", 0.5, "F", "bitsy_boots_blast"),
-            ("G5", 0.5, "G", "supurr_charge_rise"), ("B5", 0.5, "G", "supurr_charge_rise"),
+            ("G5", 0.5, "G", "supurr_charge_rise"), ("E5", 0.5, "G", "supurr_charge_rise"),
+            ("G5", 1.0, "G", "supurr_charge_rise"), ("B5", 1.0, "G", "supurr_charge_rise"),
             ("C6", 4.0, "C", "tonic_finale"),
         ]
     )
@@ -300,61 +304,67 @@ def _make_oopsie_kitty():
 def _make_paws_out_claws_out():
     """Song 4: Paws Out, Claws Out — Ginny's Hero Anthem (Key of Ab Major, 120 BPM, ~36s).
 
-    Cross-checked: Tunebat + SongBPM (Ab Major, 120 BPM, 4/4).
+    Strict 4/4 anthem (every phrase = 4.0 or 8.0 beats!).
     """
     def _chant(fx):
+        # 4.0 beats: "Paws out! (rest) Claws out! (rest)"
         return [
-            # "Paws out, claws out!"
-            ("Ab4", 0.5, "Ab", fx), ("C5", 0.5, "Ab", fx),
-            ("Eb5", 0.5, "Db", fx), ("Ab5", 1.5, "Ab", fx),
-            ("REST", 1.0, None, "rest"),
+            ("Ab4", 0.5, "Ab", fx), ("C5", 1.0, "Ab", fx), ("REST", 0.5, None, "rest"),
+            ("Eb5", 0.5, "Db", fx), ("Ab5", 1.0, "Ab", fx), ("REST", 0.5, None, "rest"),
         ]
 
     notes = (
-        _chant("paws_claws_slash")
+        _chant("paws_claws_slash")  # Bar 1 (4.0)
         + [
-            # "Ev-'ry day, it's some-thin' new!"
+            # Bar 2 (4.0): "Ev-'ry day, it's some-thin' new!"
             ("Eb5", 0.5, "Ab", "paws_claws_slash"), ("Eb5", 0.5, "Ab", "paws_claws_slash"),
             ("F5", 0.5, "Db", "paws_claws_slash"), ("Eb5", 0.5, "Db", "paws_claws_slash"),
-            ("C5", 0.5, "Fm", "paws_claws_slash"), ("Db5", 0.5, "Eb", "paws_claws_slash"), ("Eb5", 1.0, "Eb", "paws_claws_slash"),
+            ("C5", 0.5, "Fm", "paws_claws_slash"), ("Db5", 0.5, "Eb", "paws_claws_slash"),
+            ("Eb5", 1.0, "Eb", "paws_claws_slash"),
         ]
-        + _chant("paws_claws_slash")
+        + _chant("paws_claws_slash")  # Bar 3 (4.0)
         + [
-            # "Get-tin' that Su-per-Kit-ty call, yeah, do-in' what we do!"
-            ("Ab5", 0.5, "Ab", "kittydale_squad"), ("Ab5", 0.5, "Ab", "kittydale_squad"),
-            ("G5", 0.5, "Eb", "kittydale_squad"), ("F5", 0.5, "Fm", "kittydale_squad"),
-            ("Eb5", 0.5, "Db", "kittydale_squad"), ("F5", 0.5, "Db", "kittydale_squad"),
-            ("Eb5", 0.5, "Eb", "kittydale_squad"), ("C5", 1.5, "Ab", "whole_strip_snap"),
+            # Bar 4 (4.0): "Get-tin' that call, do-in' what we do!"
+            ("Ab5", 0.5, "Ab", "kittydale_squad"), ("G5", 0.5, "Eb", "kittydale_squad"),
+            ("F5", 0.5, "Fm", "kittydale_squad"), ("Eb5", 0.5, "Db", "kittydale_squad"),
+            ("F5", 0.5, "Db", "kittydale_squad"), ("Eb5", 0.5, "Eb", "kittydale_squad"),
+            ("C5", 1.0, "Ab", "whole_strip_snap"),
 
-            # Dance Break: "Crouch down to the ground, sway from side to side! Then you turn a-round, let's fly, a one, two, three!"
+            # Bars 5-8 (16.0): Dance Break ("Crouch down... sway side to side... let's fly, 1, 2, 3!")
             ("C5", 0.5, "Fm", "dark_ends_to_mid"), ("Db5", 0.5, "Fm", "dark_ends_to_mid"),
             ("Eb5", 0.5, "Fm", "dark_ends_to_mid"), ("F5", 0.5, "Db", "dark_ends_to_mid"),
-            ("Eb5", 0.5, "Db", "dark_ends_to_mid"), ("Db5", 0.5, "Eb", "dark_ends_to_mid"), ("C5", 1.0, "Eb", "dark_ends_to_mid"),
+            ("Eb5", 0.5, "Db", "dark_ends_to_mid"), ("Db5", 0.5, "Eb", "dark_ends_to_mid"),
+            ("C5", 1.0, "Eb", "dark_ends_to_mid"),
             ("C5", 0.5, "Fm", "yarn_roll_chase"), ("Db5", 0.5, "Fm", "yarn_roll_chase"),
             ("Eb5", 0.5, "Db", "yarn_roll_chase"), ("F5", 0.5, "Db", "yarn_roll_chase"),
+            ("Eb5", 1.0, "Eb", "yarn_roll_chase"), ("REST", 1.0, None, "rest"),
             ("G5", 1.0, "Eb", "supurr_charge_rise"), ("Ab5", 1.0, "Ab", "supurr_charge_rise"),
             ("Bb5", 1.0, "Eb", "supurr_charge_rise"), ("C6", 1.0, "Ab", "whole_strip_snap"),
+            ("Ab5", 1.0, "Ab", "fireworks_starburst"), ("F5", 1.0, "Db", "fireworks_starburst"),
+            ("Eb5", 2.0, "Eb", "fireworks_starburst"),
         ]
-        + _chant("fireworks_starburst")
+        + _chant("fireworks_starburst")  # Bar 9 (4.0)
         + [
-            # Second Chorus: "Gotta warm up right, everybody in the crew!"
+            # Bars 10-11 (8.0): Second Chorus
             ("Eb5", 0.5, "Ab", "kittydale_squad"), ("Eb5", 0.5, "Ab", "kittydale_squad"),
             ("F5", 0.5, "Db", "kittydale_squad"), ("Eb5", 0.5, "Db", "kittydale_squad"),
-            ("C5", 0.5, "Fm", "kittydale_squad"), ("Db5", 0.5, "Eb", "kittydale_squad"), ("Eb5", 1.0, "Eb", "kittydale_squad"),
-            ("Ab5", 0.5, "Ab", "paws_claws_slash"), ("Ab5", 0.5, "Ab", "paws_claws_slash"),
-            ("G5", 0.5, "Eb", "paws_claws_slash"), ("F5", 0.5, "Fm", "paws_claws_slash"),
-            ("Eb5", 0.5, "Db", "paws_claws_slash"), ("F5", 0.5, "Db", "paws_claws_slash"),
-            ("Eb5", 0.5, "Eb", "paws_claws_slash"), ("C5", 1.5, "Ab", "whole_strip_snap"),
+            ("C5", 0.5, "Fm", "kittydale_squad"), ("Db5", 0.5, "Eb", "kittydale_squad"),
+            ("Eb5", 1.0, "Eb", "kittydale_squad"),
+            ("Ab5", 0.5, "Ab", "paws_claws_slash"), ("G5", 0.5, "Eb", "paws_claws_slash"),
+            ("F5", 0.5, "Fm", "paws_claws_slash"), ("Eb5", 0.5, "Db", "paws_claws_slash"),
+            ("F5", 0.5, "Db", "paws_claws_slash"), ("Eb5", 0.5, "Eb", "paws_claws_slash"),
+            ("C5", 1.0, "Ab", "whole_strip_snap"),
         ]
-        + _chant("paws_claws_slash")
+        + _chant("paws_claws_slash")  # Bar 12 (4.0)
         + [
-            # "Then boom sur-prise, yarn blas-ters to the skies, let's fly, a one, two, three!"
+            # Bars 13-15 (12.0): "Yarn blas-ters to the skies, let's fly, a one, two, three!"
             ("Ab5", 0.5, "Ab", "paws_claws_slash"), ("G5", 0.5, "Ab", "paws_claws_slash"),
             ("F5", 0.5, "Db", "paws_claws_slash"), ("Eb5", 0.5, "Db", "paws_claws_slash"),
             ("F5", 0.5, "Fm", "paws_claws_slash"), ("G5", 0.5, "Eb", "paws_claws_slash"),
             ("Ab5", 1.0, "Ab", "fireworks_starburst"),
             ("Eb5", 0.5, "Db", "supurr_charge_rise"), ("F5", 0.5, "Db", "supurr_charge_rise"),
             ("G5", 1.0, "Eb", "supurr_charge_rise"), ("Ab5", 1.0, "Ab", "whole_strip_snap"),
+            ("Bb5", 1.0, "Eb", "whole_strip_snap"),
             ("C6", 4.0, "Ab", "tonic_finale"),
         ]
     )
@@ -369,25 +379,30 @@ def _make_paws_out_claws_out():
 
 
 def _make_come_on_and_roll():
-    """Song 5: Come on and Roll — Buddy's Jam (Key of Bb / Dm, 136 BPM, ~34s).
+    """Song 5: Come on and Roll — Buddy's Jam (Key of Bb / Dm, 136 BPM, ~36s).
 
-    Cross-checked: Chordify (136 BPM, Dm, Ebm, Bb7, Bb).
+    Strict 4/4 rock-and-roll groove (every phrase = 4.0 or 8.0 beats!).
     """
     def _roll_chorus(fx1, fx2):
+        # 16.0 beats (4 bars of 4/4)
         return [
-            # "Come on and roll! No time to stroll, oh!"
-            ("F4", 0.5, "Bb", fx1), ("G4", 0.5, "Bb", fx1), ("Bb4", 0.5, "Bb", fx1), ("D5", 1.5, "Bb", fx1),
-            ("C5", 0.5, "Dm", fx1), ("Bb4", 0.5, "Dm", fx1), ("A4", 0.5, "Dm", fx1), ("F4", 1.5, "Dm", fx1),
-            # "It's time to feel that su-per feel-ing in our soul!"
+            # Bar 1 (4.0): "Come on and roll! (rest)"
+            ("F4", 0.5, "Bb", fx1), ("G4", 0.5, "Bb", fx1), ("Bb4", 0.5, "Bb", fx1),
+            ("D5", 1.5, "Bb", fx1), ("REST", 1.0, None, "rest"),
+            # Bar 2 (4.0): "No time to stroll, oh! (rest)"
+            ("C5", 0.5, "Dm", fx1), ("Bb4", 0.5, "Dm", fx1), ("A4", 0.5, "Dm", fx1),
+            ("F4", 1.5, "Dm", fx1), ("REST", 1.0, None, "rest"),
+            # Bar 3 (4.0): "Feel that su-per feel-ing in our soul!"
             ("G4", 0.5, "Eb", fx2), ("Bb4", 0.5, "Eb", fx2), ("C5", 0.5, "Eb", fx2), ("D5", 0.5, "Eb", fx2),
-            ("Eb5", 0.5, "Ebm", fx2), ("D5", 0.5, "Ebm", fx2), ("C5", 0.5, "F", fx2), ("Bb4", 1.5, "Bb", fx2),
-            # "Come on, let's go, be-cause we know, oh!"
-            ("F4", 0.5, "Bb", fx1), ("G4", 0.5, "Bb", fx1), ("Bb4", 0.5, "Bb7", fx1), ("D5", 1.5, "Bb7", fx1),
-            ("Eb5", 0.5, "Eb", fx1), ("D5", 0.5, "Eb", fx1), ("C5", 0.5, "F", fx1), ("Bb4", 1.5, "Bb", "whole_strip_snap"),
+            ("Eb5", 0.5, "Ebm", fx2), ("D5", 0.5, "Ebm", fx2), ("C5", 0.5, "F", fx2), ("Bb4", 0.5, "Bb", fx2),
+            # Bar 4 (4.0): "Come on, let's go, be-cause we know!"
+            ("F4", 0.5, "Bb", fx1), ("Bb4", 0.5, "Bb7", fx1), ("D5", 0.5, "Bb7", fx1),
+            ("Eb5", 0.5, "Eb", fx1), ("D5", 0.5, "Eb", fx1), ("C5", 0.5, "F", fx1),
+            ("Bb4", 1.0, "Bb", "whole_strip_snap"),
         ]
 
     roll_break = [
-        # Buddy's bouncy furball rolling instrumental riff!
+        # Bars 1-2 (8.0): Buddy's bouncy furball rolling riff!
         ("Bb4", 0.5, "Bb", "yarn_roll_chase"), ("D5", 0.5, "Bb", "yarn_roll_chase"),
         ("F5", 0.5, "Bb", "yarn_roll_chase"), ("D5", 0.5, "Bb", "yarn_roll_chase"),
         ("Eb5", 0.5, "Eb", "juggle_balls"), ("G5", 0.5, "Eb", "juggle_balls"),
@@ -398,14 +413,17 @@ def _make_come_on_and_roll():
     ]
 
     notes = (
-        _roll_chorus("yarn_roll_chase", "kittydale_squad")
-        + roll_break
-        + _roll_chorus("yarn_roll_chase", "juggle_balls")
-        + roll_break
-        + _roll_chorus("yarn_roll_chase", "fireworks_starburst")
+        _roll_chorus("yarn_roll_chase", "kittydale_squad")          # 16.0
+        + roll_break                                                # 8.0
+        + _roll_chorus("yarn_roll_chase", "juggle_balls")           # 16.0
+        + roll_break                                                # 8.0
+        + _roll_chorus("yarn_roll_chase", "fireworks_starburst")    # 16.0
         + [
+            # Bars 17-18 (8.0): Rock-and-Roll Finale!
             ("F5", 0.5, "Bb", "fireworks_starburst"), ("G5", 0.5, "Eb", "fireworks_starburst"),
-            ("A5", 1.0, "F", "supurr_charge_rise"), ("Bb5", 4.0, "Bb", "tonic_finale"),
+            ("A5", 1.0, "F", "supurr_charge_rise"), ("F5", 1.0, "F", "supurr_charge_rise"),
+            ("A5", 1.0, "F", "supurr_charge_rise"),
+            ("Bb5", 4.0, "Bb", "tonic_finale"),
         ]
     )
     return {
@@ -421,17 +439,17 @@ def _make_come_on_and_roll():
 def _make_cheese():
     """Song 6: Cheeeeeeese! — Lab Rat's Villain Anthem (Key of F Minor, 130 BPM, ~34s).
 
-    Cross-checked: Tunebat + SongData (F Minor, 130 BPM).
+    Strict 4/4 quirky electro-funk groove!
     """
     notes = [
-        # Intro sneaky lab synth: "Cheeeeeeese! Cheeeeeeese!"
+        # Bars 1-2 (8.0): Intro sneaky lab synth: "Cheeeeeeese! Cheeeeeeese!"
         ("F4", 0.5, "Fm", "cheese_lab_zap"), ("Ab4", 0.5, "Fm", "cheese_lab_zap"),
         ("C5", 0.5, "Fm", "cheese_lab_zap"), ("Db5", 0.5, "Db", "cheese_lab_zap"),
         ("C5", 2.0, "C7", "cheese_lab_zap"),
         ("F5", 2.0, "Fm", "whole_strip_snap"), ("REST", 0.5, None, "rest"),
         ("Eb5", 1.5, "Eb", "cheese_lab_zap"),
 
-        # Verse: "See, the thing a-bout be-ing a rat is that you al-ways want more cheese!"
+        # Bars 3-4 (8.0): Verse: "See, the thing a-bout be-ing a rat is you al-ways want more cheese!"
         ("C5", 0.5, "Fm", "cheese_lab_zap"), ("C5", 0.5, "Fm", "cheese_lab_zap"),
         ("Db5", 0.5, "Db", "cheese_lab_zap"), ("C5", 0.5, "Db", "cheese_lab_zap"),
         ("Bb4", 0.5, "Eb", "cheese_lab_zap"), ("Ab4", 0.5, "Eb", "cheese_lab_zap"), ("G4", 1.0, "C7", "cheese_lab_zap"),
@@ -439,23 +457,26 @@ def _make_cheese():
         ("C5", 0.5, "Db", "cheese_lab_zap"), ("Db5", 0.5, "Db", "cheese_lab_zap"),
         ("Eb5", 0.5, "Eb", "cheese_lab_zap"), ("F5", 1.5, "Fm", "whole_strip_snap"),
 
-        # Goofy electro cheese chase riff!
+        # Bars 5-6 (8.0): Goofy electro cheese chase riff!
         ("F5", 0.5, "Fm", "juggle_balls"), ("Eb5", 0.5, "Fm", "juggle_balls"),
         ("Db5", 0.5, "Db", "juggle_balls"), ("C5", 0.5, "Db", "juggle_balls"),
         ("Bb4", 0.5, "Eb", "juggle_balls"), ("C5", 0.5, "Eb", "juggle_balls"),
-        ("Db5", 0.5, "C7", "juggle_balls"), ("C5", 1.5, "C7", "juggle_balls"),
+        ("Db5", 1.0, "C7", "juggle_balls"),
+        ("C5", 1.0, "C7", "juggle_balls"), ("Bb4", 0.5, "Eb", "juggle_balls"),
+        ("Ab4", 0.5, "Fm", "juggle_balls"), ("G4", 2.0, "C7", "juggle_balls"),
 
-        # Second Lab Rat cheese heist riff + SuperKitties double-team!
+        # Bars 7-9 (12.0): Second Lab Rat cheese heist riff!
         ("F4", 0.5, "Fm", "cheese_lab_zap"), ("Ab4", 0.5, "Fm", "cheese_lab_zap"),
         ("C5", 0.5, "Fm", "cheese_lab_zap"), ("Db5", 0.5, "Db", "cheese_lab_zap"),
-        ("C5", 1.5, "C7", "cheese_lab_zap"), ("F5", 1.5, "Fm", "whole_strip_snap"),
+        ("C5", 2.0, "C7", "cheese_lab_zap"),
+        ("F5", 1.5, "Fm", "whole_strip_snap"), ("REST", 0.5, None, "rest"),
         ("Eb5", 0.5, "Eb", "cheese_lab_zap"), ("Db5", 0.5, "Db", "cheese_lab_zap"),
         ("C5", 0.5, "C7", "cheese_lab_zap"), ("Bb4", 0.5, "Eb", "cheese_lab_zap"),
         ("Ab4", 0.5, "Fm", "cheese_lab_zap"), ("Bb4", 0.5, "Fm", "cheese_lab_zap"),
         ("C5", 0.5, "Db", "cheese_lab_zap"), ("Db5", 0.5, "Db", "cheese_lab_zap"),
         ("Eb5", 0.5, "Eb", "cheese_lab_zap"), ("F5", 1.5, "Fm", "whole_strip_snap"),
 
-        # SuperKitties Hero Counter-Attack! "But we're the Su-per-Kit-ties and we've got each o-ther's back!"
+        # Bars 10-11 (8.0): SuperKitties Hero Counter-Attack!
         ("F5", 0.5, "Fm", "kitty_laser"), ("F5", 0.5, "Fm", "kitty_laser"),
         ("Ab5", 0.5, "Ab", "kitty_laser"), ("G5", 0.5, "Eb", "kitty_laser"),
         ("F5", 0.5, "Db", "kitty_laser"), ("Eb5", 0.5, "Eb", "kitty_laser"), ("C5", 1.0, "C7", "kitty_laser"),
@@ -463,7 +484,7 @@ def _make_cheese():
         ("Ab5", 0.5, "Ab", "kittydale_squad"), ("Bb5", 0.5, "Eb", "kittydale_squad"),
         ("C6", 2.0, "Fm", "whole_strip_snap"),
 
-        # Final "CHEEEEEEESE!" showdown -> SuperKitties victory!
+        # Bars 12-13 (8.0): Final "CHEEEEEEESE!" showdown -> SuperKitties victory!
         ("F5", 0.5, "Fm", "cheese_lab_zap"), ("Ab5", 0.5, "Db", "cheese_lab_zap"),
         ("G5", 0.5, "Eb", "cheese_lab_zap"), ("F5", 0.5, "C7", "cheese_lab_zap"),
         ("Eb5", 0.5, "Db", "supurr_charge_rise"), ("F5", 0.5, "Eb", "supurr_charge_rise"),
@@ -483,53 +504,54 @@ def _make_cheese():
 def _make_always_in_my_heart():
     """Song 7: Always in My Heart — Starry Kittydale Ballad (Key of Bb Major, 86 BPM, ~45s).
 
-    Cross-checked: Exact chord progression from Ultimate Guitar (Bb, Gm, Eb, F, Cm)
-    + Tunebat & SongBPM (Bb Major, 80 BPM half-time / 160 BPM).
+    Strict 4/4 ballad (every phrase = 4.0 or 8.0 beats!).
     """
     notes = [
-        # Intro (Bb - Gm - F)
+        # Bars 1-2 (8.0): Intro (Bb - Gm - Eb - F)
         ("F4", 1.0, "Bb", "heart_starlight"), ("Bb4", 1.0, "Bb", "heart_starlight"),
-        ("D5", 2.0, "Gm", "heart_starlight"), ("C5", 2.0, "F", "heart_starlight"),
+        ("D5", 2.0, "Gm", "heart_starlight"),
+        ("C5", 2.0, "Eb", "heart_starlight"), ("A4", 2.0, "F", "heart_starlight"),
 
-        # Verse: "I'm real-ly gon-na miss you, I don't want you to go," (Gm - Eb - Bb - F)
+        # Bars 3-4 (8.0): "I'm real-ly gon-na miss you, I don't want you to go,"
         ("D4", 0.5, "Gm", "heart_starlight"), ("G4", 0.5, "Gm", "heart_starlight"),
         ("Bb4", 0.5, "Gm", "heart_starlight"), ("A4", 0.5, "Gm", "heart_starlight"),
         ("G4", 1.0, "Eb", "heart_starlight"), ("Eb4", 1.0, "Eb", "heart_starlight"),
         ("F4", 0.5, "Bb", "heart_starlight"), ("G4", 0.5, "Bb", "heart_starlight"),
         ("Bb4", 1.0, "Bb", "heart_starlight"), ("A4", 2.0, "F", "heart_starlight"),
 
-        # "But I know you got-ta fly a-way, to a place where you can grow," (Gm - Eb - F)
+        # Bars 5-6 (8.0): "But I know you got-ta fly a-way, to a place where you can grow,"
         ("G4", 0.5, "Gm", "heart_starlight"), ("A4", 0.5, "Gm", "heart_starlight"),
         ("Bb4", 0.5, "Gm", "heart_starlight"), ("C5", 0.5, "Gm", "heart_starlight"),
-        ("D5", 1.0, "Eb", "heart_starlight"), ("C5", 0.5, "Eb", "heart_starlight"), ("Bb4", 1.5, "Eb", "heart_starlight"),
+        ("D5", 1.0, "Eb", "heart_starlight"), ("C5", 0.5, "Eb", "heart_starlight"), ("Bb4", 0.5, "Eb", "heart_starlight"),
         ("A4", 0.5, "F", "heart_starlight"), ("Bb4", 0.5, "F", "heart_starlight"),
         ("C5", 1.0, "F", "heart_starlight"), ("A4", 2.0, "F", "heart_starlight"),
 
-        # "And I guess I just want you to know..." (Cm - Bb - F)
+        # Bars 7-8 (8.0): "And I guess I just want you to know..."
         ("G4", 0.5, "Cm", "heart_starlight"), ("A4", 0.5, "Cm", "heart_starlight"),
         ("Bb4", 0.5, "Cm", "heart_starlight"), ("C5", 0.5, "Cm", "heart_starlight"),
-        ("D5", 1.0, "Bb", "heart_starlight"), ("C5", 1.0, "F", "heart_starlight"), ("C5", 2.0, "F", "heart_starlight"),
+        ("D5", 2.0, "Bb", "heart_starlight"),
+        ("C5", 2.0, "F", "heart_starlight"), ("C5", 2.0, "F", "heart_starlight"),
 
-        # Chorus: "That you're al-ways in my heart, al-ways in my heart, how-ev-er far a-way!" (Eb - Bb - Gm - F)
+        # Bars 9-11 (12.0): "That you're al-ways in my heart, al-ways in my heart, how-ev-er far a-way!"
         ("Eb5", 0.5, "Eb", "aurora_kittydale"), ("D5", 0.5, "Eb", "aurora_kittydale"),
         ("C5", 0.5, "Eb", "aurora_kittydale"), ("Bb4", 0.5, "Eb", "aurora_kittydale"), ("D5", 2.0, "Bb", "aurora_kittydale"),
         ("Eb5", 0.5, "Eb", "aurora_kittydale"), ("D5", 0.5, "Eb", "aurora_kittydale"),
-        ("C5", 0.5, "Bb", "aurora_kittydale"), ("Bb4", 1.5, "Bb", "aurora_kittydale"),
+        ("C5", 1.0, "Bb", "aurora_kittydale"), ("Bb4", 2.0, "Bb", "aurora_kittydale"),
         ("G4", 0.5, "Gm", "heart_starlight"), ("A4", 0.5, "Gm", "heart_starlight"),
         ("Bb4", 1.0, "Gm", "heart_starlight"), ("C5", 2.0, "F", "heart_starlight"),
 
-        # "You are al-ways in my heart, al-ways in my heart, so I know I'll be o-kay!" (Eb - Bb - Gm - F)
+        # Bars 12-14 (12.0): "You are al-ways in my heart, al-ways in my heart, so I know I'll be o-kay!"
         ("Eb5", 0.5, "Eb", "aurora_kittydale"), ("D5", 0.5, "Eb", "aurora_kittydale"),
         ("C5", 0.5, "Eb", "aurora_kittydale"), ("Bb4", 0.5, "Eb", "aurora_kittydale"), ("D5", 2.0, "Bb", "aurora_kittydale"),
         ("Eb5", 0.5, "Eb", "aurora_kittydale"), ("D5", 0.5, "Eb", "aurora_kittydale"),
-        ("C5", 0.5, "Bb", "aurora_kittydale"), ("Bb4", 1.5, "Bb", "aurora_kittydale"),
+        ("C5", 1.0, "Bb", "aurora_kittydale"), ("Bb4", 2.0, "Bb", "aurora_kittydale"),
         ("G4", 0.5, "Gm", "heart_starlight"), ("Bb4", 0.5, "Gm", "heart_starlight"),
         ("C5", 1.0, "F", "heart_starlight"), ("A4", 2.0, "F", "heart_starlight"),
 
-        # Ending: "When you're al-ways in my heart, and you're al-ways in my heart..." (Eb - Gm - F - Bb)
+        # Bars 15-16 (8.0): Ending: "When you're al-ways in my heart..."
         ("Bb4", 0.5, "Eb", "heart_starlight"), ("C5", 0.5, "Eb", "heart_starlight"),
         ("D5", 1.0, "Gm", "heart_starlight"), ("C5", 1.0, "F", "heart_starlight"),
-        ("Bb4", 1.0, "F", "heart_starlight"), ("Bb4", 4.0, "Bb", "heart_starlight"),
+        ("A4", 1.0, "F", "heart_starlight"), ("Bb4", 4.0, "Bb", "heart_starlight"),
     ]
     return {
         "title": "Always in My Heart",
@@ -544,34 +566,36 @@ def _make_always_in_my_heart():
 def _make_no_stoppin_us_meow():
     """Song 8: No Stoppin' Us Meow — Su-Purr Charged Grand Finale! (Key of Eb Major, 122 BPM, ~45s).
 
-    Cross-checked: Chordify (Eb Major, 120 BPM) + SongBPM (119 BPM).
+    Strict 4/4 anthemic finale (every phrase = 4.0 or 8.0 beats!).
     """
     def _go_chorus(fx1, fx2):
+        # 16.0 beats (4 bars of 4/4)
         return [
-            # "Go, go, Su-per-Kit-ties, go! Fas-ter, fas-ter, can't be slow!"
+            # Bar 1 (4.0): "Go, go, Su-per-Kit-ties, go!"
             ("Eb5", 1.0, "Eb", fx1), ("G5", 1.0, "Eb", fx1),
             ("Bb5", 0.5, "Eb", fx1), ("Bb5", 0.5, "Eb", fx1), ("Ab5", 0.5, "Bb", fx1), ("G5", 0.5, "Bb", fx1),
+            # Bar 2 (4.0): "Fas-ter, fas-ter, can't be slow!"
             ("F5", 0.5, "Bb", fx1), ("G5", 0.5, "Bb", fx1), ("Ab5", 0.5, "Ab", fx1), ("G5", 0.5, "Ab", fx1),
             ("F5", 0.5, "Bb", fx1), ("Eb5", 1.5, "Eb", fx1),
-            # "Got-ta run, got-ta scoot, ooh, we're in pur-suit!"
+            # Bar 3 (4.0): "Got-ta run, got-ta scoot, in pur-suit!"
             ("C5", 0.5, "Cm", fx2), ("Eb5", 0.5, "Cm", fx2), ("G5", 0.5, "Cm", fx2), ("F5", 0.5, "Cm", fx2),
-            ("Eb5", 0.5, "Ab", fx2), ("F5", 0.5, "Ab", fx2), ("G5", 0.5, "Bb", fx2), ("Bb5", 1.5, "Bb", fx2),
-            # "No stop-pin' us, MEOW!"
+            ("Eb5", 0.5, "Ab", fx2), ("F5", 0.5, "Ab", fx2), ("Bb5", 1.0, "Bb", fx2),
+            # Bar 4 (4.0): "No stop-pin' us, MEOW!"
             ("Ab5", 0.5, "Ab", "whole_strip_snap"), ("G5", 0.5, "Ab", "whole_strip_snap"),
             ("F5", 0.5, "Bb", "whole_strip_snap"), ("G5", 0.5, "Bb", "whole_strip_snap"),
             ("Eb5", 2.0, "Eb", "fireworks_starburst"),
         ]
 
     notes = (
-        _go_chorus("kitty_laser", "kittydale_squad")
+        _go_chorus("kitty_laser", "kittydale_squad")  # 16.0
         + [
-            # All-4 SuperKitties Team Power-Up!
+            # Bars 5-6 (8.0): All-4 SuperKitties Team Power-Up!
             ("Eb5", 0.5, "Eb", "kitty_callout_ginny"), ("G5", 0.5, "Eb", "kitty_callout_ginny"), ("Bb5", 1.0, "Eb", "kitty_callout_ginny"),
             ("F5", 0.5, "Bb", "kitty_callout_sparks"), ("Ab5", 0.5, "Bb", "kitty_callout_sparks"), ("C6", 1.0, "Bb", "kitty_callout_sparks"),
             ("G5", 0.5, "Cm", "kitty_callout_buddy"), ("Bb5", 0.5, "Cm", "kitty_callout_buddy"), ("C6", 1.0, "Cm", "kitty_callout_buddy"),
-            ("Ab5", 0.5, "Ab", "kitty_callout_bitsy"), ("Bb5", 0.5, "Bb", "kitty_callout_bitsy"), ("Eb6", 2.0, "Eb", "whole_strip_snap"),
+            ("Ab5", 0.5, "Ab", "kitty_callout_bitsy"), ("Bb5", 0.5, "Bb", "kitty_callout_bitsy"), ("Eb6", 1.0, "Eb", "whole_strip_snap"),
 
-            # "Can't let 'em get a-way, got-ta go, go, go, go!"
+            # Bars 7-8 (8.0): "Can't let 'em get a-way, got-ta go, go, go, go!"
             ("G5", 0.5, "Eb", "dark_ends_to_mid"), ("Ab5", 0.5, "Eb", "dark_ends_to_mid"),
             ("Bb5", 0.5, "Eb", "dark_ends_to_mid"), ("Bb5", 0.5, "Ab", "dark_ends_to_mid"),
             ("C6", 0.5, "Ab", "dark_ends_to_mid"), ("Bb5", 0.5, "Bb", "dark_ends_to_mid"),
@@ -579,15 +603,15 @@ def _make_no_stoppin_us_meow():
             ("F5", 0.5, "Bb", "supurr_charge_rise"), ("G5", 0.5, "Bb", "supurr_charge_rise"),
             ("Ab5", 1.0, "Ab", "supurr_charge_rise"), ("Bb5", 2.0, "Bb", "whole_strip_snap"),
         ]
-        + _go_chorus("fireworks_starburst", "paws_claws_slash")
-        + _go_chorus("kittydale_squad", "fireworks_starburst")
+        + _go_chorus("fireworks_starburst", "paws_claws_slash")   # 16.0
+        + _go_chorus("kittydale_squad", "fireworks_starburst")    # 16.0
         + [
-            # Grand Supernova Finale: "Su-per-Kit-ties al-ways save the day — NO STOP-PIN' US MEOW!"
+            # Bars 17-18 (8.0): Grand Supernova Finale!
             ("Eb5", 0.5, "Eb", "fireworks_starburst"), ("G5", 0.5, "Eb", "fireworks_starburst"),
             ("Bb5", 0.5, "Eb", "fireworks_starburst"), ("C6", 0.5, "Ab", "fireworks_starburst"),
             ("Bb5", 0.5, "Bb", "supurr_charge_rise"), ("C6", 0.5, "Bb", "supurr_charge_rise"),
             ("D6", 1.0, "Bb", "supurr_charge_rise"),
-            ("Eb6", 6.0, "Eb", "grand_finale"),
+            ("Eb6", 4.0, "Eb", "grand_finale"),
         ]
     )
     return {
