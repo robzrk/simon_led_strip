@@ -997,8 +997,8 @@ def main():
     parser.add_argument(
         "--volume",
         type=float,
-        default=85.0,
-        help="Polyphonic PDM audio volume from 1 (quietest) to 100 (loudest), default: 85",
+        default=100.0,
+        help="Polyphonic PDM audio volume from 1 (quietest) to 100 (loudest), default: 100",
     )
     parser.add_argument(
         "--brightness",
