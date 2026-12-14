@@ -28,6 +28,70 @@ import time
 
 from first_led_red import GPIO_PIN, NUM_LEDS, WS2812BStrip, get_window_geometry
 
+# Default coordinates for local sunset calculation (America/Chicago; override with --lat/--lon)
+DEFAULT_LAT = 44.9124
+DEFAULT_LON = -93.3188
+
+
+def compute_sunset_local(date_obj, lat=DEFAULT_LAT, lon=DEFAULT_LON):
+    """Return local timezone-aware datetime of sunset for `date_obj` (NOAA algorithm)."""
+    local_tz = datetime.datetime.now().astimezone().tzinfo
+    # Day of year (1..366)
+    n = date_obj.timetuple().tm_yday
+    # Approximate solar noon in UTC hours
+    lng_hour = lon / 15.0
+    t = n + ((18.0 - lng_hour) / 24.0)
+
+    # Sun's mean anomaly (degrees)
+    m = (0.9856 * t) - 3.289
+    m_rad = math.radians(m)
+
+    # Sun's true longitude (degrees)
+    l = m + (1.916 * math.sin(m_rad)) + (0.020 * math.sin(2.0 * m_rad)) + 282.634
+    l %= 360.0
+    l_rad = math.radians(l)
+
+    # Sun's right ascension (hours)
+    ra = math.degrees(math.atan(0.91764 * math.tan(l_rad))) % 360.0
+    l_quad = math.floor(l / 90.0) * 90.0
+    ra_quad = math.floor(ra / 90.0) * 90.0
+    ra = (ra + (l_quad - ra_quad)) / 15.0
+
+    # Sun's declination
+    sin_dec = 0.39782 * math.sin(l_rad)
+    cos_dec = math.cos(math.asin(sin_dec))
+
+    # Sun's local hour angle for official sunset (zenith = 90.833 deg)
+    cos_h = (
+        math.cos(math.radians(90.833)) - (sin_dec * math.sin(math.radians(lat)))
+    ) / (cos_dec * math.cos(math.radians(lat)))
+    cos_h = max(-1.0, min(1.0, cos_h))
+    h_hours = math.degrees(math.acos(cos_h)) / 15.0
+
+    # Local mean time of setting -> UTC
+    local_mean_t = h_hours + ra - (0.06571 * t) - 6.622
+    utc_hours = (local_mean_t - lng_hour) % 24.0
+
+    utc_midnight = datetime.datetime(
+        date_obj.year, date_obj.month, date_obj.day, tzinfo=datetime.timezone.utc
+    )
+    sunset_utc = utc_midnight + datetime.timedelta(hours=utc_hours)
+    sunset_local = sunset_utc.astimezone(local_tz)
+    # Handle UTC date rollover for western longitudes (e.g. 00:30 UTC next day = 18:30 CST today)
+    if sunset_local.date() < date_obj:
+        sunset_local += datetime.timedelta(days=1)
+    elif sunset_local.date() > date_obj:
+        sunset_local -= datetime.timedelta(days=1)
+    return sunset_local
+
+
+def is_in_sunset_schedule(now_local, lat=DEFAULT_LAT, lon=DEFAULT_LON, sunset_offset_min=0.0):
+    """Return (active_bool, today_sunset_dt) for the daily sunset -> 12:00 AM schedule."""
+    sunset = compute_sunset_local(now_local.date(), lat=lat, lon=lon)
+    start_dt = sunset + datetime.timedelta(minutes=sunset_offset_min)
+    # Active from sunset until 12:00 AM (end of the same calendar day)
+    return (now_local >= start_dt), start_dt
+
 # ---------------------------------------------------------------------------
 # Color helpers & holiday palettes (gamma-friendly for WS2812B)
 # ---------------------------------------------------------------------------
@@ -850,6 +914,30 @@ def main():
         action="store_true",
         help="List all available holiday scenes and exit",
     )
+    parser.add_argument(
+        "--schedule",
+        choices=("always", "sunset-midnight"),
+        default="always",
+        help="Run 'always' (default) or automatically daily from local sunset until 12:00 AM ('sunset-midnight')",
+    )
+    parser.add_argument(
+        "--lat",
+        type=float,
+        default=DEFAULT_LAT,
+        help=f"Latitude for sunset calculation (default: {DEFAULT_LAT})",
+    )
+    parser.add_argument(
+        "--lon",
+        type=float,
+        default=DEFAULT_LON,
+        help=f"Longitude for sunset calculation (default: {DEFAULT_LON})",
+    )
+    parser.add_argument(
+        "--sunset-offset",
+        type=float,
+        default=0.0,
+        help="Minutes before (negative) or after (positive) sunset to turn on (default: 0)",
+    )
     args = parser.parse_args()
 
     if args.list_scenes:
@@ -875,7 +963,6 @@ def main():
         time_dim=not args.no_time_dim,
     )
 
-    strip = WS2812BStrip(pin=args.pin, num_leds=args.num_leds)
     running = True
 
     def _handle_stop(signum, frame):
@@ -884,38 +971,32 @@ def main():
 
     signal.signal(signal.SIGTERM, _handle_stop)
 
+    sched_desc = (
+        f"daily sunset ({args.lat:.2f}, {args.lon:.2f}) -> 12:00 AM"
+        if args.schedule == "sunset-midnight"
+        else "always on"
+    )
     print(
-        f"Holiday Window running on GPIO{args.pin} x {args.num_leds} LEDs "
-        f"(max {args.brightness}%, {args.scene_minutes:g} min/scene, {args.fade_seconds:g}s crossfade). "
-        f"Press Ctrl+C to stop.",
+        f"Holiday Window starting on GPIO{args.pin} x {args.num_leds} LEDs "
+        f"(max {args.brightness}%, {args.scene_minutes:g} min/scene, {args.fade_seconds:g}s crossfade, "
+        f"schedule: {sched_desc}).",
         flush=True,
     )
 
     frame_interval = 1.0 / args.fps
-    last_t = time.monotonic()
+    strip = None
     last_frame = [OFF] * args.num_leds
+    last_t = time.monotonic()
+    fade_in_elapsed = 0.0
+    fade_in_duration = 2.0
+    announced_sleep_date = None
 
-    try:
-        while running:
-            now = time.monotonic()
-            dt = min(0.2, max(0.001, now - last_t))
-            last_t = now
-
-            pixels = engine.render_frame(dt)
-            last_frame = pixels
-            for i, (r, g, b) in enumerate(pixels):
-                strip.set_pixel(i, r, g, b)
-            strip.show()
-
-            sleep_for = frame_interval - (time.monotonic() - now)
-            if sleep_for > 0:
-                time.sleep(sleep_for)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        # Gentle 0.8s fade-out on exit
+    def _fade_out_and_close():
+        nonlocal strip, last_frame
+        if strip is None:
+            return
         try:
-            steps = 16
+            steps = 20
             for s in range(steps - 1, -1, -1):
                 factor = s / float(steps)
                 for i, px in enumerate(last_frame):
@@ -927,6 +1008,69 @@ def main():
             strip.show()
         finally:
             strip.close()
+            strip = None
+            last_frame = [OFF] * args.num_leds
+
+    try:
+        while running:
+            if args.schedule == "sunset-midnight":
+                now_local = datetime.datetime.now().astimezone()
+                active, start_dt = is_in_sunset_schedule(
+                    now_local,
+                    lat=args.lat,
+                    lon=args.lon,
+                    sunset_offset_min=args.sunset_offset,
+                )
+                if not active:
+                    if strip is not None:
+                        print(
+                            f"[{now_local.strftime('%H:%M:%S')}] Midnight reached — fading holiday lights OFF.",
+                            flush=True,
+                        )
+                        _fade_out_and_close()
+                    if announced_sleep_date != now_local.date():
+                        announced_sleep_date = now_local.date()
+                        print(
+                            f"[{now_local.strftime('%H:%M:%S')}] Waiting for today's sunset at "
+                            f"{start_dt.strftime('%H:%M:%S %Z')}...",
+                            flush=True,
+                        )
+                    time.sleep(1.0)
+                    last_t = time.monotonic()
+                    continue
+
+            if strip is None:
+                now_local = datetime.datetime.now().astimezone()
+                if args.schedule == "sunset-midnight":
+                    print(
+                        f"[{now_local.strftime('%H:%M:%S')}] Active window (sunset -> 12:00 AM) — fading holiday lights ON.",
+                        flush=True,
+                    )
+                strip = WS2812BStrip(pin=args.pin, num_leds=args.num_leds)
+                fade_in_elapsed = 0.0
+                last_t = time.monotonic()
+
+            now = time.monotonic()
+            dt = min(0.2, max(0.001, now - last_t))
+            last_t = now
+
+            pixels = engine.render_frame(dt)
+            if fade_in_elapsed < fade_in_duration:
+                fade_in_elapsed = min(fade_in_duration, fade_in_elapsed + dt)
+                fi = cosine_ease(fade_in_elapsed / fade_in_duration)
+                pixels = [scale(px, fi) for px in pixels]
+            last_frame = pixels
+            for i, (r, g, b) in enumerate(pixels):
+                strip.set_pixel(i, r, g, b)
+            strip.show()
+
+            sleep_for = frame_interval - (time.monotonic() - now)
+            if sleep_for > 0:
+                time.sleep(sleep_for)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        _fade_out_and_close()
         print("\nHoliday Window stopped cleanly.", flush=True)
 
 
