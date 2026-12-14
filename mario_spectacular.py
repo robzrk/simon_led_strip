@@ -109,18 +109,19 @@ def _default_mp3_dirs():
 def _classify_world(path):
     """Map an MP3 filename to its Mario World choreography & concert order."""
     name = os.path.basename(path).lower()
+    is_smb3 = "bros. 3" in name or "bros 3" in name or "smb3" in name
     if "peaches" in name or "bowser" in name:
         return ("peaches", "Bowser's Castle — Peaches Finale", 90, True)
     if "hurried" in name or "hurry" in name:
         return ("hurried", "HURRY UP! 100-Second Rush", 40, False)
     if "star" in name:
-        rank = 30 if "3" not in name else 60
+        rank = 60 if is_smb3 else 30
         return ("starman", "STARMAN INVINCIBILITY!", rank, False)
     if "underground" in name or "underworld" in name:
         return ("underground", "World 1-2: Underground Cavern", 20, False)
     if "underwater" in name:
         return ("underwater", "World 2-2: Underwater Reef", 25, False)
-    if "3" in name and "overworld" in name:
+    if is_smb3 and "overworld" in name:
         return ("overworld3", "SMB3 World 1: Grass Land", 50, False)
     return ("overworld", "World 1-1: Mushroom Kingdom", 10, False)
 
