@@ -859,6 +859,9 @@ def _palette_for_track(path):
     return [GINNY_PINK, SPARKS_YELLOW, BUDDY_ORANGE, BITSY_TEAL]
 
 
+NON_SUPERKITTIES_KEYWORDS = ("mario", "bowser", "peaches", "luigi", "yoshi", "koopa", "starman")
+
+
 def _discover_mp3_tracks(mp3_dir=None, shuffle=False):
     if mp3_dir:
         tracks = collect_tracks([mp3_dir], shuffle=False)
@@ -866,7 +869,10 @@ def _discover_mp3_tracks(mp3_dir=None, shuffle=False):
         tracks = []
         for candidate in DEFAULT_MP3_DIRS:
             if os.path.isdir(candidate):
-                found = collect_tracks([candidate], shuffle=False)
+                found = [
+                    p for p in collect_tracks([candidate], shuffle=False)
+                    if not any(kw in os.path.basename(p).lower() for kw in NON_SUPERKITTIES_KEYWORDS)
+                ]
                 if found:
                     tracks = found
                     break
