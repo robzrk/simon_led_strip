@@ -28,6 +28,14 @@ import subprocess
 import threading
 import time
 
+from audio_light_show import (
+    FPS as AUDIO_FPS,
+    WindowBeatRenderer,
+    analyze_audio,
+    collect_tracks,
+    decode_audio_ffmpeg,
+    play_track,
+)
 from first_led_red import (
     GPIO_PIN as LED_PIN,
     HAS_RP1_PIO,
@@ -41,6 +49,21 @@ AUDIO_PIN = 18 if HAS_RP1_PIO else 21  # Pi 5: GPIO18 (pin 12); Pi Zero 2 W: GPI
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PDM_BIN = os.path.join(SCRIPT_DIR, "pio_pdm_audio")
 GPIO_PDM_BIN = os.path.join(SCRIPT_DIR, "gpio_pdm_audio")
+def _default_mp3_dirs():
+    dirs = [os.path.join(SCRIPT_DIR, "mp3"), os.path.expanduser("~/Music")]
+    sudo_user = os.environ.get("SUDO_USER")
+    if sudo_user:
+        import pwd
+        try:
+            sudo_music = os.path.join(pwd.getpwnam(sudo_user).pw_dir, "Music")
+            if sudo_music not in dirs:
+                dirs.append(sudo_music)
+        except KeyError:
+            pass
+    return tuple(dirs)
+
+
+DEFAULT_MP3_DIRS = _default_mp3_dirs()
 
 # Vibrant WS2812B-tuned SuperKitties character & Kittydale colors
 GINNY_PINK = (255, 10, 125)      # Ginny: hot magenta-pink
@@ -795,9 +818,69 @@ def play_song(
         feeder.join(timeout=1.0)
 
 
+def _order_superkitties_tracks(tracks):
+    """Order real MP3 tracks like a real SuperKitties concert (Theme first, Call second, etc.)."""
+    priority_keywords = (
+        "theme song",
+        "super kitty call",
+        "superkitty call",
+        "paws out",
+        "oopsie kitty",
+        "su-purr charge",
+        "supurr charge",
+    )
+
+    def _sort_key(path):
+        name = os.path.basename(path).lower()
+        for rank, kw in enumerate(priority_keywords):
+            if kw in name:
+                return (rank, name)
+        return (len(priority_keywords), name)
+
+    return sorted(tracks, key=_sort_key)
+
+
+def _palette_for_track(path):
+    """Pick a character-matched SuperKitties palette based on the MP3 filename."""
+    name = os.path.basename(path).lower()
+    if "paws out" in name or "ginny" in name:
+        return [GINNY_PINK, (255, 70, 185), SPARKS_YELLOW, KITTY_PURPLE]
+    if "oopsie" in name or "bitsy" in name:
+        return [BITSY_TEAL, (0, 175, 255), GINNY_PINK, SPARKS_YELLOW]
+    if "call" in name:
+        return [GINNY_PINK, BITSY_TEAL, KITTY_PURPLE, SPARKS_YELLOW]
+    if "heart" in name or "home" in name:
+        return [GINNY_PINK, WARM_GOLD, (255, 85, 160), KITTY_PURPLE]
+    if "burglar" in name or "cheese" in name:
+        return [LIME_LAB, CHEDDAR_GOLD, KITTY_PURPLE, GINNY_PINK]
+    if "seed" in name:
+        return [LIME_LAB, BITSY_TEAL, SPARKS_YELLOW, BUDDY_ORANGE]
+    # Default 4-Kitty Hero Squad palette (Ginny, Sparks, Buddy, Bitsy)
+    return [GINNY_PINK, SPARKS_YELLOW, BUDDY_ORANGE, BITSY_TEAL]
+
+
+def _discover_mp3_tracks(mp3_dir=None, shuffle=False):
+    if mp3_dir:
+        tracks = collect_tracks([mp3_dir], shuffle=False)
+    else:
+        tracks = []
+        for candidate in DEFAULT_MP3_DIRS:
+            if os.path.isdir(candidate):
+                found = collect_tracks([candidate], shuffle=False)
+                if found:
+                    tracks = found
+                    break
+    if not tracks:
+        return []
+    if shuffle:
+        random.shuffle(tracks)
+        return tracks
+    return _order_superkitties_tracks(tracks)
+
+
 def main():
     parser = argparse.ArgumentParser(
-        description="5-Minute SuperKitties Light & Music Spectacular on Raspberry Pi 5."
+        description="SuperKitties Light & Music Spectacular (uses real MP3s in ./mp3 or ~/Music when present)."
     )
     parser.add_argument(
         "--led-pin", type=int, default=LED_PIN, help=f"WS2812B GPIO pin (default: {LED_PIN})"
@@ -824,19 +907,33 @@ def main():
         "--song",
         type=int,
         default=None,
-        choices=range(1, len(SUPERKITTIES_SONGS) + 1),
-        help=f"Play just one song (1-{len(SUPERKITTIES_SONGS)}) instead of the full 5-minute show",
+        help="Play just one song by 1-based track number instead of the full show",
     )
     parser.add_argument(
         "--preview",
         type=float,
         default=None,
-        help="Preview mode: play only this many seconds of each song (e.g. --preview 5)",
+        help="Preview mode: play only this many seconds of each synth song",
+    )
+    parser.add_argument(
+        "--mp3-dir",
+        default=None,
+        help="Directory of MP3/audio files (auto-checks ./mp3 and ~/Music by default)",
+    )
+    parser.add_argument(
+        "--shuffle",
+        action="store_true",
+        help="Shuffle MP3 track order",
+    )
+    parser.add_argument(
+        "--synth",
+        action="store_true",
+        help="Force built-in synthesizer mode instead of MP3 playback",
     )
     parser.add_argument(
         "--loop",
         action="store_true",
-        help="Loop the 5-minute SuperKitties spectacular continuously until Ctrl+C",
+        help="Loop the SuperKitties spectacular continuously until Ctrl+C",
     )
     parser.add_argument(
         "--no-audio",
@@ -863,6 +960,14 @@ def main():
     else:
         audio_backend = "none"
 
+    mp3_tracks = [] if args.synth else _discover_mp3_tracks(args.mp3_dir, shuffle=args.shuffle)
+    use_mp3 = len(mp3_tracks) > 0
+
+    if args.song is not None:
+        max_n = len(mp3_tracks) if use_mp3 else len(SUPERKITTIES_SONGS)
+        if not (1 <= args.song <= max_n):
+            parser.error(f"--song must be between 1 and {max_n}")
+
     stop_flag = {"stop": False}
 
     def _on_sig(signum, frame):
@@ -871,17 +976,11 @@ def main():
     signal.signal(signal.SIGTERM, _on_sig)
 
     pdm_gain = volume_to_pdm_gain(args.volume)
-    playlist = (
-        [SUPERKITTIES_SONGS[args.song - 1]]
-        if args.song is not None
-        else list(SUPERKITTIES_SONGS)
-    )
-
     strip = WS2812BStrip(pin=args.led_pin, num_leds=args.num_leds)
     renderer = SuperKittiesRenderer(args.num_leds, brightness=args.brightness / 100.0)
 
     print("=" * 68)
-    print("  5-MINUTE SUPERKITTIES LIGHT & MUSIC SPECTACULAR — MEOW!")
+    print("  SUPERKITTIES LIGHT & MUSIC SPECTACULAR — MEOW!")
     print("=" * 68)
     print(
         f"  LEDs:  GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (8A current cap)"
@@ -895,39 +994,82 @@ def main():
     else:
         audio_desc = "silent (--no-audio / no audio backend)"
     print(f"  Audio: {audio_desc}")
+    if use_mp3:
+        src_dir = os.path.dirname(mp3_tracks[0])
+        print(f"  Mode:  REAL MP3 Beat-Reactive Show ({len(mp3_tracks)} tracks from {src_dir})")
+    else:
+        print(f"  Mode:  Built-in Synthesizer ({len(SUPERKITTIES_SONGS)} songs)")
     print("  Press Ctrl+C anytime to stop.")
     print("=" * 68, flush=True)
 
     try:
-        while not stop_flag["stop"]:
-            for idx, song in enumerate(playlist, 1):
-                if stop_flag["stop"]:
+        if use_mp3:
+            tracks = [mp3_tracks[args.song - 1]] if args.song is not None else mp3_tracks
+            beat_renderer = WindowBeatRenderer(
+                args.num_leds,
+                palette=[GINNY_PINK, SPARKS_YELLOW, BUDDY_ORANGE, BITSY_TEAL],
+                brightness=args.brightness / 100.0,
+            )
+            while not stop_flag["stop"]:
+                for idx, path in enumerate(tracks, 1):
+                    if stop_flag["stop"]:
+                        break
+                    beat_renderer.palette = _palette_for_track(path)
+                    play_track(
+                        strip,
+                        beat_renderer,
+                        path,
+                        idx,
+                        len(tracks),
+                        audio_backend,
+                        args.audio_pin,
+                        args.volume,
+                        stop_flag,
+                    )
+                    if idx < len(tracks) and not stop_flag["stop"]:
+                        t0 = time.monotonic()
+                        while not stop_flag["stop"]:
+                            el = time.monotonic() - t0
+                            if el >= 1.5:
+                                break
+                            renderer.render_interlude(strip, el, 1.5)
+                            time.sleep(0.02)
+                if not args.loop:
                     break
-                play_song(
-                    strip,
-                    renderer,
-                    song,
-                    idx,
-                    len(playlist),
-                    args.audio_pin,
-                    pdm_gain,
-                    stop_flag,
-                    max_seconds=args.preview,
-                    audio_backend=audio_backend,
-                    volume=args.volume,
-                )
-                if idx < len(playlist) and not stop_flag["stop"]:
-                    t0 = time.monotonic()
-                    interlude_s = 0.8 if args.preview else 2.0
-                    while not stop_flag["stop"]:
-                        el = time.monotonic() - t0
-                        if el >= interlude_s:
-                            break
-                        renderer.render_interlude(strip, el, interlude_s)
-                        time.sleep(0.02)
-
-            if not args.loop:
-                break
+        else:
+            playlist = (
+                [SUPERKITTIES_SONGS[args.song - 1]]
+                if args.song is not None
+                else list(SUPERKITTIES_SONGS)
+            )
+            while not stop_flag["stop"]:
+                for idx, song in enumerate(playlist, 1):
+                    if stop_flag["stop"]:
+                        break
+                    play_song(
+                        strip,
+                        renderer,
+                        song,
+                        idx,
+                        len(playlist),
+                        args.audio_pin,
+                        pdm_gain,
+                        stop_flag,
+                        max_seconds=args.preview,
+                        audio_backend=audio_backend,
+                        volume=args.volume,
+                    )
+                    if idx < len(playlist) and not stop_flag["stop"]:
+                        t0 = time.monotonic()
+                        interlude_s = 0.8 if args.preview else 2.0
+                        while not stop_flag["stop"]:
+                            el = time.monotonic() - t0
+                            if el >= interlude_s:
+                                break
+                            renderer.render_interlude(strip, el, interlude_s)
+                            time.sleep(0.02)
+                if not args.loop:
+                    break
         print("\nSuperKitties Spectacular complete! Paws out, claws out — MEOW!", flush=True)
     except KeyboardInterrupt:
         stop_flag["stop"] = True
