@@ -222,40 +222,41 @@ PERIOD_SCENES = {
 
 
 def get_time_period(now=None):
-    """Return (period_name, brightness_multiplier, warmth_tint) for local time."""
+    """Return (period_name, brightness_multiplier, warmth_tint) for local time.
+
+    Both brightness and warmth vary continuously with cosine easing so there are
+    never abrupt steps at hour boundaries.
+    """
     if now is None:
         now = datetime.datetime.now()
-    hour = now.hour + now.minute / 60.0
+    hour = now.hour + now.minute / 60.0 + now.second / 3600.0
 
-    # Smooth brightness curve across the 24-hour cycle
     if 6.0 <= hour < 16.0:
         period = "morning"
-        # Gentle airy daytime glow
         bright_mult = 0.65
         warmth = 0.0
     elif 16.0 <= hour < 19.0:
         period = "twilight"
-        # Smoothly ramp up from 0.65 -> 1.0 across golden hour
-        t = (hour - 16.0) / 3.0
-        bright_mult = 0.65 + 0.35 * cosine_ease(t)
-        warmth = 0.15
+        t = cosine_ease((hour - 16.0) / 3.0)
+        bright_mult = 0.65 + 0.35 * t
+        warmth = 0.12 * t
     elif 19.0 <= hour < 22.5:
         period = "evening"
         bright_mult = 1.0
-        warmth = 0.10
+        warmth = 0.12
     else:
         period = "night"
-        # Smoothly dim between 22:30 and 23:30 down to peaceful 0.42 nightlight
         if hour >= 22.5:
-            t = min(1.0, (hour - 22.5) / 1.0)
-            bright_mult = 1.0 - 0.58 * cosine_ease(t)
+            t = cosine_ease(min(1.0, (hour - 22.5) / 1.0))
+            bright_mult = 1.0 - 0.58 * t
+            warmth = 0.12 + 0.08 * t
         elif hour < 5.0:
             bright_mult = 0.42
+            warmth = 0.20
         else:
-            # 05:00 -> 06:00 gentle wake-up from 0.42 -> 0.65
-            t = (hour - 5.0) / 1.0
-            bright_mult = 0.42 + 0.23 * cosine_ease(t)
-        warmth = 0.20
+            t = cosine_ease((hour - 5.0) / 1.0)
+            bright_mult = 0.42 + 0.23 * t
+            warmth = 0.20 * (1.0 - t)
 
     return period, bright_mult, warmth
 
@@ -342,10 +343,10 @@ class GentleSnowfallScene(HolidayScene):
             [
                 i % 2,
                 self.rng.uniform(0.0, vlen),
-                self.rng.uniform(3.2, 7.5),   # slow pixels/sec
-                self.rng.uniform(0.55, 1.0),
+                self.rng.uniform(1.8, 4.0),   # ultra-gentle drifting snowflakes
+                self.rng.uniform(0.45, 0.80),
             ]
-            for i in range(14)
+            for i in range(12)
         ]
 
     def render(self, t, dt):
@@ -372,23 +373,28 @@ class GentleSnowfallScene(HolidayScene):
                 # Quiet midnight blue on the vertical sides
                 out[i] = scale(MIDNIGHT, 0.30 + 0.15 * ((y + 1.0) * 0.5))
 
-        # Advance snowflakes drifting smoothly down left & right sides
+        # Advance snowflakes drifting smoothly down left & right sides (fade in at top, fade out at bottom)
         for fl in self.flakes:
             rail = g.left_t2b if fl[0] == 0 else g.right_t2b
             rlen = len(rail)
             if rlen == 0:
                 continue
-            fl[1] = (fl[1] + fl[2] * dt) % rlen
-            pos = fl[1]
-            p0 = int(pos)
-            frac = pos - p0
-            bright = fl[3]
-            # Anti-aliased sub-pixel flake + soft halo
-            for offset, w in ((-1, 0.28 * (1.0 - frac)), (0, 1.0 - frac * 0.45), (1, 0.45 * frac + 0.25)):
+            fl[1] = (fl[1] + fl[2] * dt) % (rlen + 6.0)
+            pos = fl[1] - 3.0
+            # Smooth fade-in over top 5 pixels and fade-out over bottom 5 pixels
+            edge_fade = min(1.0, max(0.0, pos / 5.0)) * min(1.0, max(0.0, (rlen - 1 - pos) / 5.0))
+            if edge_fade <= 0.0:
+                continue
+            bright = fl[3] * edge_fade
+            p0 = int(math.floor(pos))
+            for offset in (-3, -2, -1, 0, 1, 2, 3):
                 idx_r = p0 + offset
                 if 0 <= idx_r < rlen:
-                    led = rail[idx_r]
-                    out[led] = add_rgb(out[led], scale(FROST, bright * w))
+                    dist = abs(idx_r - pos)
+                    if dist < 3.0:
+                        w = math.cos((dist / 3.0) * (math.pi * 0.5)) ** 2.0
+                        led = rail[idx_r]
+                        out[led] = add_rgb(out[led], scale(FROST, bright * w))
         return out
 
 
@@ -473,10 +479,10 @@ class IcicleFrostScene(HolidayScene):
         super().prepare()
         vlen = max(1, len(self.geom.left_t2b))
         self.drops = [
-            [0, self.rng.uniform(0, vlen), self.rng.uniform(7.0, 12.0)],
-            [1, self.rng.uniform(0, vlen), self.rng.uniform(7.0, 12.0)],
-            [0, self.rng.uniform(0, vlen), self.rng.uniform(6.0, 10.0)],
-            [1, self.rng.uniform(0, vlen), self.rng.uniform(6.0, 10.0)],
+            [0, self.rng.uniform(0, vlen), self.rng.uniform(3.0, 5.2)],
+            [1, self.rng.uniform(0, vlen), self.rng.uniform(3.0, 5.2)],
+            [0, self.rng.uniform(0, vlen), self.rng.uniform(2.6, 4.5)],
+            [1, self.rng.uniform(0, vlen), self.rng.uniform(2.6, 4.5)],
         ]
 
     def render(self, t, dt):
@@ -501,20 +507,26 @@ class IcicleFrostScene(HolidayScene):
             w = 0.5 + 0.5 * math.sin(t * 0.4 + g.x[idx] * 3.0)
             out[idx] = scale(lerp(MIDNIGHT, ICE_BLUE, 0.4 + 0.3 * w), 0.32)
 
-        # Delicate slow melting droplets gliding down left & right sides
+        # Delicate slow melting droplets gliding smoothly down left & right sides
         for dr in self.drops:
             rail = g.left_t2b if dr[0] == 0 else g.right_t2b
             rlen = len(rail)
             if rlen == 0:
                 continue
-            dr[1] = (dr[1] + dr[2] * dt) % (rlen + 24)
-            p = int(dr[1])
-            if 0 <= p < rlen:
-                out[rail[p]] = add_rgb(out[rail[p]], scale(SNOW, 0.9))
-            if 0 <= p - 1 < rlen:
-                out[rail[p - 1]] = add_rgb(out[rail[p - 1]], scale(ICE_BLUE, 0.45))
-            if 0 <= p - 2 < rlen:
-                out[rail[p - 2]] = add_rgb(out[rail[p - 2]], scale(ICE_BLUE, 0.18))
+            dr[1] = (dr[1] + dr[2] * dt) % (rlen + 24.0)
+            pos = dr[1] - 3.0
+            edge_fade = min(1.0, max(0.0, pos / 5.0)) * min(1.0, max(0.0, (rlen - 1 - pos) / 5.0))
+            if edge_fade <= 0.0:
+                continue
+            p0 = int(math.floor(pos))
+            for offset in (-3, -2, -1, 0, 1, 2, 3):
+                idx_r = p0 + offset
+                if 0 <= idx_r < rlen:
+                    dist = abs(idx_r - pos)
+                    if dist < 3.2:
+                        w = (math.cos((dist / 3.2) * (math.pi * 0.5)) ** 2.0) * edge_fade
+                        col = lerp(ICE_BLUE, SNOW, max(0.0, 1.0 - dist / 2.0))
+                        out[rail[idx_r]] = add_rgb(out[rail[idx_r]], scale(col, 0.72 * w))
         return out
 
 
@@ -541,15 +553,16 @@ class CandlelitWindowScene(HolidayScene):
             (0.68, -1.0, 4.3),
         )
         for cx, cy, ph in candles:
-            flicker = (
-                0.76
-                + 0.14 * math.sin(t * 2.9 + ph)
-                + 0.10 * math.sin(t * 5.3 + ph * 1.7)
+            # Slow, velvety candle breathing (no harsh rapid flicker)
+            glow = (
+                0.86
+                + 0.09 * math.sin(t * 0.85 + ph)
+                + 0.05 * math.sin(t * 1.45 + ph * 1.7)
             )
             for i in range(self.n):
                 d = math.hypot((g.x[i] - cx) * 1.1, (g.y[i] - cy) * 0.85)
                 if d < 0.72:
-                    f = (1.0 - d / 0.72) ** 1.9 * flicker
+                    f = (1.0 - d / 0.72) ** 1.9 * glow
                     col = lerp(CANDLE, WARM_WHITE, max(0.0, 1.0 - d / 0.25))
                     out[i] = add_rgb(out[i], scale(col, f * 0.92))
 
@@ -596,18 +609,20 @@ class PeppermintDriftScene(HolidayScene):
     def render(self, t, dt):
         out = [OFF] * self.n
         d = self.variant.get("dir", 1.0)
-        shift = t * 3.8 * d + self.variant.get("phase", 0.0) * 10.0
-        stripe_w = 14.0
+        shift = t * 2.8 * d + self.variant.get("phase", 0.0) * 10.0
+        stripe_w = 16.0
         for i in range(self.n):
+            # Continuous smooth blend: WARM_WHITE <-> GOLD <-> RUBY (zero abrupt threshold jumps!)
             wave = math.sin(((i + shift) / stripe_w) * math.pi)
-            if wave > 0.12:
-                col = lerp(CRANBERRY, RUBY, wave)
-                out[i] = scale(col, 0.35 + 0.50 * wave)
-            elif wave < -0.12:
-                col = lerp(CHAMPAGNE, WARM_WHITE, -wave)
-                out[i] = scale(col, 0.32 + 0.45 * (-wave))
+            if wave >= 0.0:
+                u = cosine_ease(wave)
+                col = lerp(GOLD, RUBY, u)
+                lvl = 0.42 + 0.42 * u
             else:
-                out[i] = scale(GOLD, 0.38)
+                u = cosine_ease(-wave)
+                col = lerp(GOLD, WARM_WHITE, u)
+                lvl = 0.42 + 0.38 * u
+            out[i] = scale(col, lvl)
         return out
 
 
@@ -751,6 +766,10 @@ class HolidayWindowEngine:
         self.scene_elapsed = 0.0
         self.fade_elapsed = 0.0
         self.total_time = 0.0
+        # Per-pixel floating-point temporal low-pass buffer (prevents any sudden
+        # flicker or abrupt single-frame color jump across all scenes & transitions)
+        self.smooth_buf = [[0.0, 0.0, 0.0] for _ in range(self.geom.num_leds)]
+        self.smooth_tau = 0.22  # ~220ms exponential smoothing time constant
 
         self._pick_initial_scene()
 
@@ -825,25 +844,22 @@ class HolidayWindowEngine:
         else:
             blended = frame_a
 
-        # Apply subtle time-of-day warmth & brightness scaling
+        # Apply subtle time-of-day warmth & brightness scaling + per-pixel temporal smoothing
         final_bright = self.max_brightness * bright_mult
-        if warmth > 0.0:
-            out = []
-            for r, g, b in blended:
-                # Gently warm the whites/highlights during twilight & night
-                if r or g or b:
-                    out.append(
-                        (
-                            clamp_byte(r * final_bright),
-                            clamp_byte(g * final_bright * (1.0 - warmth * 0.12)),
-                            clamp_byte(b * final_bright * (1.0 - warmth * 0.25)),
-                        )
-                    )
-                else:
-                    out.append(OFF)
-            return out
-
-        return [scale(px, final_bright) for px in blended]
+        g_scale = final_bright * (1.0 - warmth * 0.12)
+        b_scale = final_bright * (1.0 - warmth * 0.25)
+        alpha = 1.0 - math.exp(-max(0.001, dt) / self.smooth_tau)
+        out = [OFF] * self.geom.num_leds
+        for i, (r, g, b) in enumerate(blended):
+            tr = r * final_bright
+            tg = g * g_scale
+            tb = b * b_scale
+            sb = self.smooth_buf[i]
+            sb[0] += (tr - sb[0]) * alpha
+            sb[1] += (tg - sb[1]) * alpha
+            sb[2] += (tb - sb[2]) * alpha
+            out[i] = (clamp_byte(sb[0]), clamp_byte(sb[1]), clamp_byte(sb[2]))
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -883,8 +899,8 @@ def main():
     parser.add_argument(
         "--fade-seconds",
         type=float,
-        default=6.0,
-        help="Crossfade duration in seconds between scenes (default: 6.0)",
+        default=10.0,
+        help="Crossfade duration in seconds between scenes (default: 10.0)",
     )
     parser.add_argument(
         "--scene",
@@ -1010,6 +1026,7 @@ def main():
             strip.close()
             strip = None
             last_frame = [OFF] * args.num_leds
+            engine.smooth_buf = [[0.0, 0.0, 0.0] for _ in range(args.num_leds)]
 
     try:
         while running:
