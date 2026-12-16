@@ -111,12 +111,12 @@ def _default_mp3_dirs():
 def _classify_willa_track(path):
     """Return (style_id, label, sort_rank, palette) for a Willa MP3."""
     name = os.path.basename(path).lower()
-    if "su-purr wild" in name and "compilation" not in name:
+    if "having a blast" in name:
         return (
-            "wild",
-            "Su-Purr Wild (Jungle Opener)",
-            10,
-            [JUNGLE_EMERALD, WILLA_PURPLE, ROAR_GOLD, JUNGLE_TEAL],
+            "blast",
+            "Having a Blast (Party Jam)",
+            40,
+            [WILLA_PURPLE, GLAM_MAGENTA, JUNGLE_TEAL, ROAR_GOLD],
         )
     if "su-purr roar" in name:
         return (
@@ -132,19 +132,19 @@ def _classify_willa_track(path):
             30,
             [GLAM_MAGENTA, WILLA_LAVENDER, ROAR_GOLD, JUNGLE_TEAL],
         )
-    if "having a blast" in name:
-        return (
-            "blast",
-            "Having a Blast (Party Jam)",
-            40,
-            [WILLA_PURPLE, GLAM_MAGENTA, JUNGLE_TEAL, ROAR_GOLD],
-        )
     if "new traditions" in name:
         return (
             "traditions",
             "New Traditions (Warm Finale)",
             50,
             [WARM_GOLD, WILLA_LAVENDER, GLAM_ROSE, JUNGLE_EMERALD],
+        )
+    if "su-purr wild" in name and "compilation" not in name:
+        return (
+            "wild",
+            "Su-Purr Wild (Jungle Opener)",
+            10,
+            [JUNGLE_EMERALD, WILLA_PURPLE, ROAR_GOLD, JUNGLE_TEAL],
         )
     return (
         "wild",
