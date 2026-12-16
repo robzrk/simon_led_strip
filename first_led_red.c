@@ -1,7 +1,7 @@
 /**
  * first_led_red.c - Drive a WS2812B strip from a Raspberry Pi 5 (RP1 PIO).
  *
- * Power: external 5V 10A supply (not connected to the Pi's 5V rail), sharing
+ * Power: external 5V 15A supply (not connected to the Pi's 5V rail), sharing
  * a common GND with the Pi.
  *
  * Build:

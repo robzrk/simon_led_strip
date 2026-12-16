@@ -8,10 +8,10 @@ Hardware details:
 - Strip: WS2812B ECO IC RGB Pixel LED Strip (277 LEDs installed around the
   outside of a window, starting halfway up the left side going clockwise:
   40 left-upper + 59 top + 79 right + 59 bottom + 40 left-lower)
-- Power: External 5V 10A power supply (strip 5V is NOT connected to the Pi's 5V
+- Power: External 5V 15A power supply (strip 5V is NOT connected to the Pi's 5V
   rail; Pi GND pin 6 shares a common ground with the strip and 5V supply).
-- Power Safety: WS2812BStrip enforces a software current limit (default 8A)
-  so all 277 LEDs can light safely without overloading the 10A supply.
+- Power Safety: WS2812BStrip enforces a software current limit (default 12A)
+  so all 277 LEDs can light safely without overloading the 15A supply.
 """
 
 import argparse
@@ -38,7 +38,7 @@ from window_geometry import (
 HAS_RP1_PIO = os.path.exists("/dev/pio0")
 GPIO_PIN = 17 if HAS_RP1_PIO else 18  # Pi 5: GPIO17 (PIO); Pi Zero 2 W: GPIO18 (PWM)
 MAX_ACTIVE_LEDS = NUM_LEDS
-MAX_CURRENT_MA = 8000   # 8A continuous cap for the external 5V 10A power supply
+MAX_CURRENT_MA = 12000  # 12A continuous cap (80%) for the external 5V 15A power supply
 LED_CHANNEL_MAX_MA = 20.0  # ~20 mA per R/G/B channel at 255 (~60 mA full white)
 LED_IDLE_MA = 1.0          # ~1 mA quiescent current per WS2812B IC
 
@@ -192,7 +192,7 @@ class WS2812BStrip:
     Controls a WS2812B LED strip on either:
       - Raspberry Pi 5 via RP1 PIO (/dev/pio0, default GPIO 17)
       - Raspberry Pi Zero 2 W / Pi 3 / Pi 4 via rpi_ws281x PWM/PCM (default GPIO 18)
-    Enforces a software current limit (default 8A) for the external 5V 10A supply.
+    Enforces a software current limit (default 12A) for the external 5V 15A supply.
     """
 
     # Standard Pico / RP1 PIO WS2812 program (T1=2, T2=5, T3=3 -> 10 cycles/bit)
@@ -370,7 +370,7 @@ class WS2812BStrip:
             pixels = self.pixels[: max(0, int(count))]
 
         # Software current limiter: scale brightness proportionally if the frame
-        # would exceed max_current_ma (default 8A for the 5V 10A supply).
+        # would exceed max_current_ma (default 12A for the 5V 15A supply).
         scale = 1.0
         if self.max_current_ma is not None and pixels:
             idle_ma = len(pixels) * LED_IDLE_MA

@@ -2,7 +2,7 @@
 """5-Minute Kids TV Theme Song Light & Music Spectacular on Raspberry Pi 5!
 
 Drives BOTH simultaneously via RP1 PIO (/dev/pio0):
-  - 277-LED WS2812B window strip on GPIO17 (PIO SM 0, automatic 8A current cap)
+  - 277-LED WS2812B window strip on GPIO17 (PIO SM 0, automatic 12A current cap)
   - Hardware-DMA 1-bit Sigma-Delta PDM Polyphonic Audio DAC on GPIO18
     (PIO SM 1 via `./pio_pdm_audio`) -> RC filter -> LM386 -> speaker
 
@@ -936,7 +936,7 @@ def main():
     print("  5-MINUTE KIDS SHOW LIGHT & MUSIC SPECTACULAR")
     print("=" * 68)
     print(
-        f"  LEDs:  GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (8A current cap)"
+        f"  LEDs:  GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (12A current cap)"
     )
     print(
         f"  Audio: GPIO{args.audio_pin} 4 MHz 2nd-Order DMA PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"

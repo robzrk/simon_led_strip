@@ -4,8 +4,8 @@
 
 | Strip wire | Connection |
 | ---------- | ---------- |
-| 5V         | External 5V 10A power supply (+5V) — **not** connected to the Pi's 5V rail |
-| GND        | External 5V 10A power supply (GND) **and** Raspberry Pi 5 GND (physical pin 6) |
+| 5V         | External 5V 15A power supply (+5V) — **not** connected to the Pi's 5V rail |
+| GND        | External 5V 15A power supply (GND) **and** Raspberry Pi 5 GND (physical pin 6) |
 | DIN        | 330 ohm resistor -> Raspberry Pi 5 GPIO17 (physical pin 11) |
 
 WS2812B data is directional: connect to the **DIN/input** end of the strip. The Pi's GND must remain tied to the external supply's GND so the data signal has a common reference.
@@ -14,7 +14,7 @@ WS2812B data is directional: connect to the **DIN/input** end of the strip. The 
 
 ## Power budget & window layout
 
-The strip is powered from an external **5V 10A** power supply (50W). All **277 LEDs** can be lit at once; because 277 WS2812B pixels at full bright white can draw up to ~16.6A, `WS2812BStrip` automatically enforces an **8A continuous software current cap** (`MAX_CURRENT_MA = 8000`), smoothly scaling brightness down only when a frame would exceed 8A. This strip has **277 LEDs** (trimmed by 23 LEDs from 300); adjust with `--num-leds` if needed.
+The strip is powered from an external **5V 15A** power supply (75W). All **277 LEDs** can be lit at once; because 277 WS2812B pixels at full bright white can draw up to ~16.6A, `WS2812BStrip` automatically enforces a **12A continuous software current cap** (`MAX_CURRENT_MA = 12000`), smoothly scaling brightness down only when a frame would exceed 12A. This strip has **277 LEDs** (trimmed by 23 LEDs from 300); adjust with `--num-leds` if needed.
 
 The strip is installed around the outside of a rectangular window, starting halfway up the left side and going clockwise (defined in `window_geometry.py`):
 

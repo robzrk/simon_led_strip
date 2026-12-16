@@ -2,7 +2,7 @@
 """Synchronized Jingle Bells light & music show on Raspberry Pi 5.
 
 Drives BOTH:
-  - WS2812B 277-LED window strip on GPIO17 (RP1 PIO SM 0, 8A current cap)
+  - WS2812B 277-LED window strip on GPIO17 (RP1 PIO SM 0, 12A current cap)
   - LM386N-1 + 8 ohm speaker on GPIO18 (RP1 PIO SM 1, hardware-timed tones)
 
 Rule:

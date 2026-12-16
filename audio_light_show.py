@@ -606,7 +606,7 @@ def main():
     print("=" * 68)
     print(f"  REAL-AUDIO 4-SIDED WINDOW LIGHT SHOW (theme: {args.theme})")
     print("=" * 68)
-    print(f"  LEDs:   GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (8A current cap)")
+    print(f"  LEDs:   GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (12A current cap)")
     print(f"  Audio:  {audio_backend} (pin {args.audio_pin}) @ volume {args.volume:.0f}/100")
     print(f"  Tracks: {len(tracks)} file(s)")
     print("  Press Ctrl+C anytime to stop.")

@@ -652,7 +652,7 @@ def main():
     print("=" * 70)
     print("  SUPER MARIO BROS. 4-SIDED WINDOW LIGHT & MUSIC SPECTACULAR!")
     print("=" * 70)
-    print(f"  LEDs:   GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (8A current cap)")
+    print(f"  LEDs:   GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (12A current cap)")
     print(f"  Audio:  {audio_backend} (GPIO{args.audio_pin}) @ volume {args.volume:.0f}/100")
     print(f"  Worlds: {len(tracks)} Mario tracks from {os.path.dirname(tracks[0])}")
     print("  Press Ctrl+C anytime to stop.")

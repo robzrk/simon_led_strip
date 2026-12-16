@@ -20,8 +20,8 @@ standalone Ctrl) and Linux /dev/input/event* keyboard devices (so Left/Right
 Ctrl and all keys work even when running headless or as a background startup
 service).
 
-Power safety: the strip is powered from an external 5V 10A supply, and
-WS2812BStrip enforces an 8A software current cap so all 277 LEDs can light
+Power safety: the strip is powered from an external 5V 15A supply, and
+WS2812BStrip enforces a 12A software current cap so all 277 LEDs can light
 safely without overloading the supply.
 """
 
@@ -2499,7 +2499,7 @@ def print_help():
         print("  " + " ".join(row))
     print("-" * 74)
     print(
-        f" Power: external 5V 10A supply with automatic {MAX_CURRENT_MA / 1000:.0f}A current cap."
+        f" Power: external 5V 15A supply with automatic {MAX_CURRENT_MA / 1000:.0f}A current cap."
     )
     print(flush=True)
 

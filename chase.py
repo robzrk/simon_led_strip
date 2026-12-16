@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Move a lit pixel (or an N-LED block with --step) along a WS2812B strip.
 
-Power: powered from an external 5V 10A supply with an 8A software current cap
+Power: powered from an external 5V 15A supply with a 12A software current cap
 enforced in WS2812BStrip.
 """
 
