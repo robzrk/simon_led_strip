@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Simple mobile-friendly Web UI to control the 4-sided window LEDs & spectaculars.
+"""Simple mobile-friendly Web UI to control the 4-sided window LEDs, spectaculars & Song Queue!
 
 Features:
   - Start / Stop / View Status of `holiday-window.service` (daily sunset->12a)
-  - One-tap Play / Shuffle / Stop for any spectacular:
-      * Christmas Pop Spectacular (All MP3s, beat/meter/tonic synced)
-      * Christmas Classic Synth (8 synthesized Christmas classics)
+  - Choose Audio Output: Pi Speaker (GPIO 21) OR any Google Home Mini / Cast Speaker Group!
+  - One-tap Play / Shuffle / Skip / Stop for any spectacular:
+      * Super Christmas Spectacular (300+ multi-genre Christmas songs + live queue!)
+      * Christmas Pop Spectacular
+      * Christmas Classic Synth
       * SuperKitties Spectacular
       * Willa (Su-Purr Wild!) Spectacular
       * Super Mario Bros. Spectacular
-  - Cleanly stops & waits for GPIO 18 / audio release before launching any show.
-  - Uses only Python stdlib (`http.server`) — tiny RAM footprint for Pi Zero 2 W.
-
-Run:
-  python3 web_control.py --port 8080
+  - Live Song Search across all available MP3s in ~/Music & ./mp3 with
+    "Play Next" and "+ Queue" buttons + "Up Next" queue viewer!
 """
 
 import argparse
@@ -25,16 +24,29 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 HOLIDAY_SERVICE = "holiday-window.service"
-SHOW_LOG = "/run/led-web/show.log" if os.path.isdir("/run/led-web") else "/tmp/led_web_show.log"
+RUN_DIR = "/run/led-web" if os.path.isdir("/run/led-web") else "/tmp"
+SHOW_LOG = os.path.join(RUN_DIR, "show.log" if RUN_DIR == "/run/led-web" else "led_web_show.log")
+QUEUE_FILE = os.path.join(RUN_DIR, "queue.json" if RUN_DIR == "/run/led-web" else "led_web_queue.json")
+AUDIO_EXTS = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".opus")
 
 SHOWS = {
+    "super_christmas": {
+        "title": "Super Christmas Spectacular",
+        "subtitle": "300+ multi-genre Christmas songs (Rock, Jazz, Soul, Country, Pop, TSO) + Live Queue!",
+        "script": "super_christmas_spectacular.py",
+        "accent": "#c62828",
+        "supports_shuffle": True,
+        "supports_cast": True,
+        "supports_queue": True,
+    },
     "christmas_pop": {
         "title": "Christmas Pop Spectacular",
-        "subtitle": "All Christmas Pop MP3s (beat, 3/4 & 4/4 meter, phrase & tonic synced)",
+        "subtitle": "Top Christmas Pop hits (DP Beat-1, 3/4 & 4/4 meter, phrase & tonic synced)",
         "script": "christmas_pop_spectacular.py",
         "accent": "#e53935",
         "supports_shuffle": True,
@@ -75,6 +87,45 @@ SHOWS = {
 }
 
 
+def _music_dirs():
+    dirs = [os.path.join(SCRIPT_DIR, "mp3"), os.path.expanduser("~/Music")]
+    import pwd
+    for uid_or_name in (os.environ.get("SUDO_USER"), os.stat(SCRIPT_DIR).st_uid):
+        if uid_or_name is None:
+            continue
+        try:
+            pw = pwd.getpwnam(uid_or_name) if isinstance(uid_or_name, str) else pwd.getpwuid(uid_or_name)
+            cand = os.path.join(pw.pw_dir, "Music")
+            if cand not in dirs:
+                dirs.append(cand)
+        except KeyError:
+            pass
+    return dirs
+
+
+def list_all_songs(query=""):
+    """Return sorted list of available audio files matching `query`."""
+    q = (query or "").strip().lower()
+    seen = set()
+    songs = []
+    for d in _music_dirs():
+        if not os.path.isdir(d):
+            continue
+        for root, _dirs, files in os.walk(d):
+            for name in files:
+                if not name.lower().endswith(AUDIO_EXTS):
+                    continue
+                full = os.path.realpath(os.path.join(root, name))
+                if full in seen:
+                    continue
+                seen.add(full)
+                title = os.path.splitext(name)[0]
+                if not q or q in title.lower():
+                    songs.append({"path": full, "title": title})
+    songs.sort(key=lambda s: s["title"].lower())
+    return songs
+
+
 class ShowController:
     def __init__(self):
         self.lock = threading.Lock()
@@ -85,13 +136,7 @@ class ShowController:
         cmd = ["systemctl", *args]
         if os.geteuid() != 0:
             cmd = ["sudo", "-n", *cmd]
-        return subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=10,
-        )
+        return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10)
 
     def holiday_status(self):
         try:
@@ -100,8 +145,57 @@ class ShowController:
         except (OSError, subprocess.SubprocessError):
             return "unknown"
 
+    def _read_queue_locked(self):
+        if not os.path.isfile(QUEUE_FILE):
+            return []
+        try:
+            with open(QUEUE_FILE, "r", encoding="utf-8") as f:
+                items = json.load(f)
+            return [p for p in items if isinstance(p, str) and os.path.isfile(p)]
+        except (OSError, json.JSONDecodeError):
+            return []
+
+    def _write_queue_locked(self, items):
+        qdir = os.path.dirname(QUEUE_FILE)
+        if qdir and not os.path.isdir(qdir):
+            os.makedirs(qdir, exist_ok=True)
+        tmp = QUEUE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(items, f)
+        os.replace(tmp, QUEUE_FILE)
+
+    def enqueue_song(self, path, play_next=False, cast_device=None, volume=None):
+        real = os.path.realpath(path)
+        allowed = any(real.startswith(os.path.realpath(d) + os.sep) for d in _music_dirs() if os.path.isdir(d))
+        if not allowed or not os.path.isfile(real):
+            raise ValueError("Invalid song path")
+        auto_start = False
+        with self.lock:
+            items = self._read_queue_locked()
+            if play_next:
+                items.insert(0, real)
+            else:
+                items.append(real)
+            self._write_queue_locked(items)
+            # If no queue-capable show is running yet, auto-start Super Christmas Spectacular!
+            if self.proc is None or self.proc.poll() is not None or self.active_show_id != "super_christmas":
+                auto_start = play_next
+        if auto_start:
+            self.start_show("super_christmas", shuffle=True, loop=True, cast_device=cast_device, volume=volume)
+
+    def clear_queue(self):
+        with self.lock:
+            self._write_queue_locked([])
+
+    def skip_current_song(self):
+        with self.lock:
+            if self.proc is not None and self.proc.poll() is None and self.active_show_id == "super_christmas":
+                try:
+                    os.kill(self.proc.pid, signal.SIGUSR1)
+                except OSError:
+                    pass
+
     def _kill_matching_and_wait(self, pattern, exact=False, timeout_s=3.0):
-        """Send SIGTERM to matching processes, poll until gone, escalate to SIGKILL."""
         pgrep_cmd = ["pgrep", "-x", pattern] if exact else ["pgrep", "-f", pattern]
         def _pids():
             res = subprocess.run(pgrep_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -114,7 +208,6 @@ class ShowController:
                 except ValueError:
                     pass
             return out
-
         pids = _pids()
         if not pids:
             return
@@ -154,8 +247,6 @@ class ShowController:
                         pass
             self.proc = None
         self.active_show_id = None
-
-        # Cleanly stop any stray show processes or orphaned audio helpers & wait for GPIO release
         for meta in SHOWS.values():
             self._kill_matching_and_wait(f"python3.*{meta['script']}", exact=False, timeout_s=2.5)
         self._kill_matching_and_wait("gpio_pdm_audio", exact=True, timeout_s=1.0)
@@ -196,6 +287,8 @@ class ShowController:
                 cmd.append("--shuffle")
             if loop:
                 cmd.append("--loop")
+            if meta.get("supports_queue"):
+                cmd.extend(["--queue-file", QUEUE_FILE])
             if cast_device and meta.get("supports_cast"):
                 cmd.extend(["--cast", str(cast_device)])
             if volume is not None:
@@ -210,7 +303,6 @@ class ShowController:
             log_dir = os.path.dirname(SHOW_LOG)
             if log_dir and not os.path.isdir(log_dir):
                 os.makedirs(log_dir, exist_ok=True)
-            # Open log file and immediately close parent fd after Popen inherits it
             with open(SHOW_LOG, "w", encoding="utf-8") as lf:
                 self.proc = subprocess.Popen(
                     cmd,
@@ -229,6 +321,7 @@ class ShowController:
                 self.active_show_id = None
             active_id = self.active_show_id
             active_title = SHOWS[active_id]["title"] if active_id in SHOWS else None
+            queue = [os.path.splitext(os.path.basename(p))[0] for p in self._read_queue_locked()]
         holiday = self.holiday_status()
         recent_log = ""
         if os.path.isfile(SHOW_LOG):
@@ -242,6 +335,7 @@ class ShowController:
             "holiday_service": holiday,
             "active_show_id": active_id,
             "active_show_title": active_title,
+            "queue": queue,
             "recent_log": recent_log,
         }
 
@@ -281,26 +375,33 @@ def _render_html():
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Window LED Control</title>
 <style>
-  body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f1420; color: #eef2ff; margin: 0; padding: 18px; }}
-  .wrap {{ max-width: 680px; margin: 0 auto; }}
+  body {{ font-family: system-ui, -apple-system, sans-serif; background: #0f1420; color: #eef2ff; margin: 0; padding: 16px; }}
+  .wrap {{ max-width: 720px; margin: 0 auto; }}
   h1 {{ font-size: 1.5rem; margin: 0 0 12px; }}
-  .status-box {{ background: #1a2235; border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; }}
+  h2 {{ font-size: 1.1rem; margin: 18px 0 8px; color: #cbd5e1; }}
+  .status-box {{ background: #1a2235; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }}
   .row {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }}
   .badge {{ display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }}
   .on {{ background: #1b5e20; color: #b9f6ca; }}
   .off {{ background: #374151; color: #d1d5db; }}
-  .card {{ background: #1a2235; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }}
+  .card {{ background: #1a2235; border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }}
   .card-head {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }}
-  .card-title {{ font-weight: 700; font-size: 1.05rem; }}
-  .card-sub {{ color: #94a3b8; font-size: 0.85rem; margin-top: 2px; }}
-  .btn-row {{ display: flex; gap: 8px; flex-wrap: wrap; }}
-  .btn {{ border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 600; cursor: pointer; font-size: 0.9rem; }}
+  .card-title {{ font-weight: 700; font-size: 1.02rem; }}
+  .card-sub {{ color: #94a3b8; font-size: 0.84rem; margin-top: 2px; }}
+  .btn-row {{ display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }}
+  .btn {{ border: 0; border-radius: 8px; padding: 8px 13px; font-weight: 600; cursor: pointer; font-size: 0.88rem; }}
   .btn:disabled {{ opacity: 0.5; cursor: wait; }}
   .play {{ background: #2563eb; color: #fff; }}
   .start {{ background: #16a34a; color: #fff; }}
   .stop {{ background: #dc2626; color: #fff; }}
   .secondary {{ background: #334155; color: #e2e8f0; }}
   .btn:active {{ transform: scale(0.97); }}
+  input[type=search], select {{ padding: 8px 11px; border-radius: 8px; background: #0b0f19; color: #eef2ff; border: 1px solid #334155; font-size: 0.92rem; }}
+  input[type=search] {{ width: 100%; box-sizing: border-box; margin-bottom: 10px; }}
+  .song-list {{ max-height: 290px; overflow-y: auto; border-top: 1px solid #263149; }}
+  .song-item {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 2px; border-bottom: 1px solid #1f293d; font-size: 0.88rem; }}
+  .song-name {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }}
+  .queue-item {{ font-size: 0.85rem; color: #fde68a; padding: 2px 0; }}
   pre {{ background: #0b0f19; color: #93c5fd; padding: 10px; border-radius: 8px; font-size: 0.78rem; overflow-x: auto; margin: 10px 0 0; min-height: 44px; white-space: pre-wrap; }}
 </style>
 </head>
@@ -325,7 +426,7 @@ def _render_html():
     <div class="row">
       <div>
         <strong>Audio Output (Google Home Minis)</strong><br>
-        <select id="cast-select" style="margin-top:6px; padding:7px 10px; border-radius:8px; background:#0b0f19; color:#eef2ff; border:1px solid #334155; font-size:0.9rem;">
+        <select id="cast-select" style="margin-top:6px;">
           <option value="">Pi Speaker (GPIO 21)</option>
         </select>
       </div>
@@ -341,15 +442,36 @@ def _render_html():
       <div>
         <strong>Now Playing:</strong> <span id="now-playing">None</span>
       </div>
-      <button class="btn stop" onclick="api('/api/show/stop')">Stop Show</button>
+      <div class="btn-row">
+        <button class="btn secondary" onclick="api('/api/show/skip')">Skip Song</button>
+        <button class="btn stop" onclick="api('/api/show/stop')">Stop Show</button>
+      </div>
+    </div>
+    <div id="queue-wrap" style="margin-top:8px; display:none;">
+      <div class="row">
+        <strong style="font-size:0.85rem; color:#fde68a;">Up Next Queue:</strong>
+        <button class="btn secondary" style="padding:4px 9px; font-size:0.78rem;" onclick="api('/api/queue/clear')">Clear</button>
+      </div>
+      <div id="queue-list"></div>
     </div>
     <pre id="log-box">Ready.</pre>
   </div>
 
+  <h2>Search &amp; Queue Next Song (<span id="song-count">...</span> available)</h2>
+  <div class="status-box">
+    <input id="song-search" type="search" placeholder="Search by artist or song title (e.g. Mariah, Sinatra, TSO, Mario, Willa)...">
+    <div id="song-list" class="song-list">Loading library...</div>
+  </div>
+
+  <h2>Spectaculars</h2>
   {cards_html}
 </div>
 <script>
 let busy = false;
+let searchTimer = null;
+document.getElementById('vol-range').addEventListener('input', e => {{
+  document.getElementById('vol-val').textContent = e.target.value;
+}});
 function setButtonsDisabled(flag) {{
   busy = flag;
   document.querySelectorAll('button.btn').forEach(b => b.disabled = flag);
@@ -360,17 +482,22 @@ function applyStatus(s) {{
   hb.className = 'badge ' + (s.holiday_service === 'active' ? 'on' : 'off');
   document.getElementById('now-playing').textContent = s.active_show_title || 'None';
   if (s.recent_log) document.getElementById('log-box').textContent = s.recent_log;
+  const qw = document.getElementById('queue-wrap');
+  const ql = document.getElementById('queue-list');
+  if (s.queue && s.queue.length > 0) {{
+    qw.style.display = 'block';
+    ql.innerHTML = '';
+    s.queue.forEach((t, i) => {{
+      const d = document.createElement('div');
+      d.className = 'queue-item';
+      d.textContent = (i + 1) + '. ' + t;
+      ql.appendChild(d);
+    }});
+  }} else {{
+    qw.style.display = 'none';
+    ql.innerHTML = '';
+  }}
 }}
-async function refresh() {{
-  if (busy) return;
-  try {{
-    const r = await fetch('/api/status');
-    if (r.ok) applyStatus(await r.json());
-  }} catch (e) {{}}
-}}
-document.getElementById('vol-range').addEventListener('input', e => {{
-  document.getElementById('vol-val').textContent = e.target.value;
-}});
 async function loadSpeakers() {{
   try {{
     const r = await fetch('/api/speakers');
@@ -388,12 +515,64 @@ async function loadSpeakers() {{
     if (prev) sel.value = prev;
   }} catch (e) {{}}
 }}
+async function searchSongs(q) {{
+  try {{
+    const r = await fetch('/api/songs?q=' + encodeURIComponent(q || ''));
+    if (!r.ok) return;
+    const data = await r.json();
+    document.getElementById('song-count').textContent = data.total;
+    const box = document.getElementById('song-list');
+    box.innerHTML = '';
+    if (!data.songs.length) {{
+      box.textContent = 'No matching songs.';
+      return;
+    }}
+    data.songs.slice(0, 60).forEach(s => {{
+      const row = document.createElement('div');
+      row.className = 'song-item';
+      const nm = document.createElement('div');
+      nm.className = 'song-name';
+      nm.textContent = s.title;
+      nm.title = s.title;
+      const btns = document.createElement('div');
+      btns.className = 'btn-row';
+      const bNext = document.createElement('button');
+      bNext.className = 'btn play';
+      bNext.style.padding = '5px 9px';
+      bNext.style.fontSize = '0.78rem';
+      bNext.textContent = 'Play Next';
+      bNext.onclick = () => api('/api/queue/add', {{path: s.path, play_next: true}});
+      const bAdd = document.createElement('button');
+      bAdd.className = 'btn secondary';
+      bAdd.style.padding = '5px 9px';
+      bAdd.style.fontSize = '0.78rem';
+      bAdd.textContent = '+ Queue';
+      bAdd.onclick = () => api('/api/queue/add', {{path: s.path, play_next: false}});
+      btns.appendChild(bNext);
+      btns.appendChild(bAdd);
+      row.appendChild(nm);
+      row.appendChild(btns);
+      box.appendChild(row);
+    }});
+  }} catch (e) {{}}
+}}
+document.getElementById('song-search').addEventListener('input', e => {{
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => searchSongs(e.target.value), 160);
+}});
+async function refresh() {{
+  if (busy) return;
+  try {{
+    const r = await fetch('/api/status');
+    if (r.ok) applyStatus(await r.json());
+  }} catch (e) {{}}
+}}
 async function api(url, body) {{
   if (busy) return;
   setButtonsDisabled(true);
   try {{
     const payload = Object.assign({{}}, body || {{}});
-    if (url === '/api/show/start') {{
+    if (url === '/api/show/start' || url === '/api/queue/add') {{
       const spk = document.getElementById('cast-select').value;
       if (spk) {{
         payload.cast = spk;
@@ -418,6 +597,7 @@ async function api(url, body) {{
   }}
 }}
 loadSpeakers();
+searchSongs('');
 refresh();
 setInterval(refresh, 3000);
 </script>
@@ -428,7 +608,6 @@ setInterval(refresh, 3000);
 
 class ControlHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
-        # Log HTTP errors while keeping normal 200 polling quiet
         if len(args) >= 2 and str(args[1]).startswith(("4", "5")):
             sys.stderr.write(f"[web_control] {self.address_string()} - {fmt % args}\n")
 
@@ -441,16 +620,22 @@ class ControlHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if self.path in ("/", "/index.html"):
+        parsed = urllib.parse.urlsplit(self.path)
+        if parsed.path in ("/", "/index.html"):
             page = _render_html().encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(page)))
             self.end_headers()
             self.wfile.write(page)
-        elif self.path == "/api/status":
+        elif parsed.path == "/api/status":
             self._send_json(CONTROLLER.get_status())
-        elif self.path == "/api/speakers":
+        elif parsed.path == "/api/songs":
+            qs = urllib.parse.parse_qs(parsed.query)
+            q = qs.get("q", [""])[0]
+            songs = list_all_songs(q)
+            self._send_json({"ok": True, "total": len(songs), "songs": songs})
+        elif parsed.path == "/api/speakers":
             try:
                 from cast_audio import list_cast_devices
                 self._send_json({"ok": True, "devices": list_cast_devices(timeout=4.0)})
@@ -470,7 +655,7 @@ class ControlHandler(BaseHTTPRequestHandler):
         except ValueError:
             self._send_json({"ok": False, "error": "Invalid Content-Length"}, 400)
             return
-        if length < 0 or length > 4096:
+        if length < 0 or length > 8192:
             self._send_json({"ok": False, "error": "Content-Length out of range"}, 400)
             return
 
@@ -488,6 +673,17 @@ class ControlHandler(BaseHTTPRequestHandler):
                 CONTROLLER.stop_holiday()
             elif self.path == "/api/show/stop":
                 CONTROLLER.stop_all_shows()
+            elif self.path == "/api/show/skip":
+                CONTROLLER.skip_current_song()
+            elif self.path == "/api/queue/add":
+                CONTROLLER.enqueue_song(
+                    body.get("path", ""),
+                    play_next=bool(body.get("play_next", False)),
+                    cast_device=body.get("cast") or None,
+                    volume=body.get("volume"),
+                )
+            elif self.path == "/api/queue/clear":
+                CONTROLLER.clear_queue()
             elif self.path == "/api/show/start":
                 CONTROLLER.start_show(
                     body.get("show", ""),
@@ -505,7 +701,7 @@ class ControlHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Simple Web UI for Window LEDs & Spectaculars.")
+    parser = argparse.ArgumentParser(description="Simple Web UI for Window LEDs, Spectaculars & Song Queue.")
     parser.add_argument("--host", default="0.0.0.0", help="Bind host (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=8080, help="HTTP port (default: 8080)")
     args = parser.parse_args()
