@@ -758,10 +758,11 @@ def _stop_audio_process(proc, immediate=False):
 class UnifiedChristmasPopRenderer:
     """DP beat-tracked, strict Beat-1-locked, phrase-building & tonic-synced engine."""
 
-    def __init__(self, num_leds, brightness=0.88):
+    def __init__(self, num_leds, brightness=0.88, beat_debug=False):
         self.num_leds = max(4, int(num_leds))
         self.geom = get_window_geometry(self.num_leds)
         self.brightness = max(0.01, min(1.0, float(brightness)))
+        self.beat_debug = bool(beat_debug)
         self.rng = random.Random(1225)
         self.phases = [self.rng.uniform(0.0, 2.0 * math.pi) for _ in range(self.num_leds)]
         self.rates = [self.rng.uniform(0.7, 1.5) for _ in range(self.num_leds)]
@@ -1327,6 +1328,32 @@ class UnifiedChristmasPopRenderer:
             tr[1] = max(float(pg), tr[1] * keep)
             tr[2] = max(float(pb), tr[2] * keep)
             strip.set_pixel(i, int(tr[0]), int(tr[1]), int(tr[2]))
+
+        # Diagnostic Top-Center Beat Counter overlay (drawn sharp after trails!)
+        # Slot colors: Beat 1 = PURE WHITE, Beat 2 = CYAN, Beat 3 = YELLOW, Beat 4 = MAGENTA
+        if self.beat_debug and len(g.top_l2r) >= 25:
+            beat_colors = (
+                (255, 255, 255),  # Beat 1: PURE WHITE
+                (0, 255, 255),    # Beat 2: CYAN
+                (255, 220, 0),    # Beat 3: YELLOW
+                (255, 0, 255),    # Beat 4: MAGENTA
+            )
+            num_slots = self.beats_per_bar
+            slot_w = 3
+            gap_w = 2
+            total_w = num_slots * slot_w + (num_slots - 1) * gap_w
+            start_k = (len(g.top_l2r) - total_w) // 2
+            # Clear a clean black window (+/-2 LEDs margin) so the beat counter pops unmistakably
+            for k in range(max(0, start_k - 2), min(len(g.top_l2r), start_k + total_w + 2)):
+                strip.set_pixel(g.top_l2r[k], 0, 0, 0)
+            # Light up the active beat slot in its distinct color
+            if 0 <= beat_in_bar < num_slots:
+                col = beat_colors[beat_in_bar % len(beat_colors)]
+                s_lo = start_k + beat_in_bar * (slot_w + gap_w)
+                for k in range(s_lo, s_lo + slot_w):
+                    if 0 <= k < len(g.top_l2r):
+                        strip.set_pixel(g.top_l2r[k], col[0], col[1], col[2])
+
         strip.show()
 
 
@@ -1487,6 +1514,8 @@ def main():
     parser.add_argument("--loop", action="store_true", help="Loop the show continuously until Ctrl+C")
     parser.add_argument("--no-audio", action="store_true", help="Silent light-show mode")
     parser.add_argument("--cast", default=None, help="Stream music to a Google Home Mini or Cast Speaker Group by name (e.g. 'Main floor speakers')")
+    parser.add_argument("--beat-debug", action="store_true", default=True, help="Show top-center beat counter diagnostic (default: on)")
+    parser.add_argument("--no-beat-debug", dest="beat_debug", action="store_false", help="Hide top-center beat counter diagnostic")
     parser.add_argument("--analyze-only", action="store_true", help="Analyze & print BPM/meter/tonic/Beat-1 for all tracks and exit")
     args = parser.parse_args()
 
@@ -1549,7 +1578,11 @@ def main():
     signal.signal(signal.SIGINT, _on_sig)
 
     strip = WS2812BStrip(pin=args.led_pin, num_leds=args.num_leds)
-    renderer = UnifiedChristmasPopRenderer(args.num_leds, brightness=args.brightness / 100.0)
+    renderer = UnifiedChristmasPopRenderer(
+        args.num_leds,
+        brightness=args.brightness / 100.0,
+        beat_debug=args.beat_debug,
+    )
     cast_player = None
     if args.cast:
         from cast_audio import CastTrackPlayer
