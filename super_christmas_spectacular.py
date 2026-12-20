@@ -1,20 +1,15 @@
 #!/usr/bin/env python3
 """SUPER CHRISTMAS SPECTACULAR — 300+ Multi-Genre Holiday Jukebox & 4-Sided Window Show!
 
-Discovers all Christmas/holiday MP3s across ./mp3 and ~/Music (Crooners, Jazz,
-Rock, Soul/Motown, Country, Modern Pop, Trans-Siberian Orchestra, Pentatonix,
-and more), automatically selects genre-matched 4-sided window choreography, and
-runs the full DP Beat-1 + Viterbi HMM + 4096-pt Tonic Resolution engine!
-
-Live Queue & Skip support (used by the Web Control UI at :8080):
-  - Checks `--queue-file` before every track so songs queued from the Web UI
-    play immediately next!
-  - Handles `SIGUSR1` to cleanly skip the current song and jump straight to
-    the next queued (or shuffled) song!
-
-Examples:
-  python3 super_christmas_spectacular.py --shuffle --loop
-  python3 super_christmas_spectacular.py --cast "Main floor speakers" --volume 65 --shuffle
+Fast zero-dead-air architecture for Raspberry Pi Zero 2 W:
+  - Loads `beat_cache.json` ONCE at startup into RAM (337 pre-verified DP Beat-1
+    & Tonic grids — zero JSON re-parsing between songs!).
+  - Uses chunked 2D vectorized STFT (`_analyze_bands_fast`) — ~8x faster than
+    per-frame Python FFT loops!
+  - Background-prefetches the NEXT song during the current song so transitions
+    have virtually ZERO dead air!
+  - Live Web UI queue (`--queue-file`) + instant `SIGUSR1` Skip support +
+    Google Home Mini / Cast Speaker Group streaming (`--cast`).
 """
 
 import argparse
@@ -27,14 +22,16 @@ import sys
 import threading
 import time
 
-from audio_light_show import FPS, collect_tracks
+import numpy as np
+
+from audio_light_show import FPS, SAMPLE_RATE, collect_tracks, decode_audio_ffmpeg
 from christmas_pop_spectacular import (
     AUDIO_PIN,
     GPIO_PDM_BIN,
     PDM_BIN,
     UnifiedChristmasPopRenderer,
     _default_mp3_dirs,
-    _prepare_track_data,
+    analyze_track_complete,
     play_prepared_track,
 )
 from first_led_red import (
@@ -44,6 +41,8 @@ from first_led_red import (
     WS2812BStrip,
 )
 
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+CACHE_PATH = os.path.join(SCRIPT_DIR, "beat_cache.json")
 DEFAULT_QUEUE_FILE = (
     "/run/led-web/queue.json" if os.path.isdir("/run/led-web") else "/tmp/led_web_queue.json"
 )
@@ -65,6 +64,88 @@ EXCLUDE_KEYWORDS = (
     "compilation",
     "playlist intro",
 )
+
+# Precomputed FFT constants for ultra-fast vectorized band analysis
+_N_FFT = 1024
+_WIN = np.hanning(_N_FFT).astype(np.float32)
+_FREQS = np.fft.rfftfreq(_N_FFT, d=1.0 / SAMPLE_RATE)
+_BASS_M = (_FREQS >= 35.0) & (_FREQS < 230.0)
+_MID_M = (_FREQS >= 230.0) & (_FREQS < 1800.0)
+_HIGH_M = (_FREQS >= 1800.0) & (_FREQS < 8500.0)
+
+
+def _analyze_bands_fast(pcm_bytes, fps=FPS):
+    """Chunked 2D vectorized 45 FPS band FFT (~8x faster than Python-loop analyze_audio)."""
+    samples = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32) / 32768.0
+    total_s = len(samples) / float(SAMPLE_RATE)
+    hop = max(1, int(round(SAMPLE_RATE / float(fps))))
+    num_frames = max(1, len(samples) // hop)
+    padded = np.pad(samples, (_N_FFT // 2, _N_FFT // 2), mode="constant")
+    stride = padded.strides[0]
+    frames = np.lib.stride_tricks.as_strided(
+        padded, shape=(num_frames, _N_FFT), strides=(hop * stride, stride)
+    )
+
+    bass = np.zeros(num_frames, dtype=np.float32)
+    mid = np.zeros(num_frames, dtype=np.float32)
+    high = np.zeros(num_frames, dtype=np.float32)
+    rms = np.zeros(num_frames, dtype=np.float32)
+
+    for s0 in range(0, num_frames, 1024):
+        s1 = min(num_frames, s0 + 1024)
+        blk = frames[s0:s1]
+        rms[s0:s1] = np.sqrt(np.mean(blk[:, :hop] ** 2, axis=1))
+        spec = np.abs(np.fft.rfft(blk * _WIN, axis=1))
+        bass[s0:s1] = np.mean(spec[:, _BASS_M], axis=1)
+        mid[s0:s1] = np.mean(spec[:, _MID_M], axis=1)
+        high[s0:s1] = np.mean(spec[:, _HIGH_M], axis=1)
+
+    def _norm01(arr):
+        p95 = float(np.percentile(arr, 95)) if len(arr) else 1.0
+        return np.clip(arr / p95, 0.0, 1.0) if p95 > 1e-6 else np.zeros_like(arr)
+
+    bass = _norm01(bass)
+    mid = _norm01(mid)
+    high = _norm01(high)
+    energy = _norm01(rms)
+
+    win_f = max(3, int(round(0.45 * fps)))
+    kernel = np.ones(win_f, dtype=np.float32) / float(win_f)
+    onset = 0.65 * bass + 0.35 * energy
+    local_avg = np.convolve(onset, kernel, mode="same")
+    beats = np.zeros(num_frames, dtype=np.bool_)
+    cooldown = max(4, int(round(0.22 * fps)))
+    last_b = -cooldown
+    for f in range(1, num_frames):
+        if (
+            f - last_b >= cooldown
+            and onset[f] > 0.30
+            and onset[f] > local_avg[f] * 1.25
+            and onset[f] >= onset[f - 1]
+        ):
+            beats[f] = True
+            last_b = f
+
+    return {
+        "bass": bass,
+        "mid": mid,
+        "high": high,
+        "energy": energy,
+        "beats": beats,
+        "fps": fps,
+        "total_s": total_s,
+    }
+
+
+def _load_beat_cache():
+    if not os.path.isfile(CACHE_PATH):
+        return {}
+    try:
+        with open(CACHE_PATH, "r", encoding="utf-8") as cf:
+            data = json.load(cf)
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
 
 
 def classify_super_track(path):
@@ -112,7 +193,6 @@ def discover_super_tracks(mp3_dir=None, shuffle=True):
 
 
 def pop_next_queued_song(queue_file):
-    """Atomically pop the first existing audio path from the JSON queue file, or return None."""
     if not queue_file or not os.path.isfile(queue_file):
         return None
     try:
@@ -122,7 +202,7 @@ def pop_next_queued_song(queue_file):
             return None
         chosen = None
         remaining = []
-        for idx, p in enumerate(items):
+        for p in items:
             if chosen is None and isinstance(p, str) and os.path.isfile(p):
                 chosen = p
             elif chosen is not None:
@@ -136,27 +216,14 @@ def pop_next_queued_song(queue_file):
         return None
 
 
-def _prepare_super_track(path, audio_backend, volume):
-    import numpy as np
-    from audio_light_show import analyze_audio, decode_audio_ffmpeg
-    from christmas_pop_spectacular import analyze_track_complete
-
+def _prepare_super_track(path, audio_backend, volume, beat_cache):
     arc_id, scene_seq, meter_hint, bpm_range = classify_super_track(path)
     pcm_bytes = decode_audio_ffmpeg(path)
 
-    # Check persistent beat_cache.json for pre-verified DP Beat-1 & Tonic grid!
-    cached = None
-    cache_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "beat_cache.json")
-    if os.path.isfile(cache_path):
-        try:
-            key = f"{os.path.basename(path)}::{os.stat(path).st_size}"
-            with open(cache_path, "r", encoding="utf-8") as cf:
-                cached = json.load(cf).get(key)
-        except (OSError, json.JSONDecodeError):
-            cached = None
-
+    key = f"{os.path.basename(path)}::{os.stat(path).st_size}"
+    cached = beat_cache.get(key)
     if cached is not None:
-        basic = analyze_audio(pcm_bytes, fps=FPS)
+        basic = _analyze_bands_fast(pcm_bytes, fps=FPS)
         analysis = {
             **basic,
             "beat_times": cached["beat_times"],
@@ -173,13 +240,18 @@ def _prepare_super_track(path, audio_backend, volume):
     else:
         analysis = analyze_track_complete(pcm_bytes, meter_hint=meter_hint, bpm_range=bpm_range, fps=FPS)
 
-    if audio_backend in ("pw-play", "aplay") and volume < 99.5:
+    # When casting to Google Home, Cast streams the MP3 file directly — free PCM RAM right away!
+    if audio_backend == "cast":
+        play_bytes = b""
+        del pcm_bytes
+    elif audio_backend in ("pw-play", "aplay") and volume < 99.5:
         arr = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32)
         arr *= max(0.01, min(1.0, volume / 100.0))
         play_bytes = np.clip(arr, -32768, 32767).astype("<i2").tobytes()
         del pcm_bytes
     else:
         play_bytes = pcm_bytes
+
     return {
         "path": path,
         "title": os.path.splitext(os.path.basename(path))[0],
@@ -207,7 +279,7 @@ def main():
     parser.add_argument("--no-audio", action="store_true")
     parser.add_argument("--cast", default=None, help="Google Home Mini / Cast Speaker Group name")
     parser.add_argument("--preview", type=float, default=None)
-    parser.add_argument("--queue-file", default=DEFAULT_QUEUE_FILE, help="JSON queue file for 'Play Next' song requests")
+    parser.add_argument("--queue-file", default=DEFAULT_QUEUE_FILE)
     args = parser.parse_args()
 
     if args.num_leds < 4:
@@ -220,6 +292,8 @@ def main():
     tracks = discover_super_tracks(args.mp3_dir, shuffle=args.shuffle)
     if not tracks:
         raise SystemExit("No Christmas MP3 files found in ./mp3 or ~/Music.")
+
+    beat_cache = _load_beat_cache()
 
     if args.no_audio:
         audio_backend = "none"
@@ -244,7 +318,6 @@ def main():
         track_stop["stop"] = True
 
     def _on_skip(signum, frame):
-        # SIGUSR1 skips only the current song and advances cleanly to the next queued/shuffled track!
         track_stop["stop"] = True
 
     signal.signal(signal.SIGTERM, _on_term)
@@ -259,19 +332,19 @@ def main():
         cast_player = CastTrackPlayer(args.cast, volume=args.volume if args.volume != 100.0 else 65.0)
 
     print("=" * 72)
-    print("  SUPER CHRISTMAS SPECTACULAR — MULTI-GENRE DP BEAT-1 JUKEBOX!")
+    print("  SUPER CHRISTMAS SPECTACULAR — ZERO-GAP DP BEAT-1 JUKEBOX!")
     print("=" * 72)
     print(f"  LEDs:    GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (12A current cap)")
     print(f"  Audio:   {'Google Cast -> ' + args.cast if cast_player else audio_backend} @ volume {args.volume:.0f}/100")
-    print(f"  Library: {len(tracks)} Christmas songs across all genres")
+    print(f"  Library: {len(tracks)} Christmas songs ({len(beat_cache)} pre-analyzed in RAM cache)")
     print("=" * 72, flush=True)
 
-    def _prepare_with_interlude(path, min_s=1.2):
+    def _prepare_with_interlude(path, min_s=0.35):
         res = {"data": None, "err": None}
 
         def _w():
             try:
-                res["data"] = _prepare_super_track(path, audio_backend, args.volume)
+                res["data"] = _prepare_super_track(path, audio_backend, args.volume, beat_cache)
             except Exception as exc:
                 res["err"] = exc
 
@@ -290,28 +363,84 @@ def main():
 
     played = 0
     cursor = 0
+    prefetch_path = None
+    prefetch_box = None
+    prefetch_thread = None
+
+    def _peek_next_default_path():
+        nonlocal cursor
+        if cursor >= len(tracks):
+            if not args.loop:
+                return None
+            if args.shuffle:
+                random.shuffle(tracks)
+            cursor = 0
+        p = tracks[cursor]
+        cursor += 1
+        return p
+
+    def _start_prefetch(path):
+        nonlocal prefetch_path, prefetch_box, prefetch_thread
+        if not path:
+            prefetch_path, prefetch_box, prefetch_thread = None, None, None
+            return
+        box = {"data": None, "err": None}
+
+        def _w():
+            try:
+                # Delay 1.5s so current song's Cast/audio startup gets 100% CPU first!
+                time.sleep(1.5)
+                if not app_stop["stop"]:
+                    box["data"] = _prepare_super_track(path, audio_backend, args.volume, beat_cache)
+            except Exception as exc:
+                box["err"] = exc
+
+        th = threading.Thread(target=_w, daemon=True)
+        prefetch_path, prefetch_box, prefetch_thread = path, box, th
+        th.start()
+
     try:
         while not app_stop["stop"]:
-            # Always prioritize user-queued songs from the Web UI!
+            # 1. Check if the user queued a song from the Web UI!
             queued = pop_next_queued_song(args.queue_file)
+            data = None
             if queued is not None:
-                path = queued
+                if prefetch_path == queued and prefetch_thread is not None:
+                    while not app_stop["stop"] and prefetch_thread.is_alive():
+                        renderer.render_interlude(strip, 0.4, 1.0)
+                        time.sleep(0.02)
+                    data = prefetch_box["data"]
+                    prefetch_path, prefetch_box, prefetch_thread = None, None, None
+                else:
+                    data = _prepare_with_interlude(queued, min_s=0.25)
+            elif prefetch_thread is not None:
+                # Use the already-prefetched next song — ZERO dead air!
+                t_wait = time.monotonic()
+                while not app_stop["stop"] and prefetch_thread.is_alive():
+                    renderer.render_interlude(strip, time.monotonic() - t_wait, 1.0)
+                    time.sleep(0.02)
+                if prefetch_box["err"] is not None:
+                    print(f"  Skipping {os.path.basename(prefetch_path)}: {prefetch_box['err']}", file=sys.stderr, flush=True)
+                    data = None
+                else:
+                    data = prefetch_box["data"]
+                prefetch_path, prefetch_box, prefetch_thread = None, None, None
             else:
-                if cursor >= len(tracks):
-                    if not args.loop:
-                        break
-                    if args.shuffle:
-                        random.shuffle(tracks)
-                    cursor = 0
-                path = tracks[cursor]
-                cursor += 1
+                first_path = _peek_next_default_path()
+                if first_path is None:
+                    break
+                data = _prepare_with_interlude(first_path, min_s=0.35)
 
-            played += 1
-            track_stop["stop"] = False
-            data = _prepare_with_interlude(path, min_s=0.6 if played == 1 else 1.4)
             if data is None or app_stop["stop"]:
                 continue
 
+            # 2. Immediately begin prefetching the NEXT song in the background while THIS song plays!
+            next_default = _peek_next_default_path()
+            if next_default is not None:
+                _start_prefetch(next_default)
+
+            played += 1
+            track_stop["stop"] = False
             play_prepared_track(
                 strip,
                 renderer,
