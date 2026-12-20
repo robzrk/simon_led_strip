@@ -148,41 +148,41 @@ def _default_mp3_dirs():
 
 
 def _classify_christmas_track(path):
-    """Return (arc_id, sort_rank, scene_sequence, meter_hint_or_None)."""
+    """Return (arc_id, sort_rank, scene_sequence, meter_hint_or_None, bpm_range_or_None)."""
     name = os.path.basename(path).lower()
     if "jingle bell rock" in name or "bobby helms" in name:
-        return ("rock_classic", 10, ("phrase_build_cw", "c9_beat_twinkle", "candy_cane_beat", "sleigh_bell_eq"), 4)
+        return ("rock_classic", 10, ("phrase_build_cw", "c9_beat_twinkle", "candy_cane_beat", "sleigh_bell_eq"), 4, None)
     if "mccartney" in name or "wonderful christmastime" in name:
-        return ("synth_party", 20, ("phrase_build_corners", "synth_bell_bouncy", "sleigh_bell_eq", "grand_choir_finale"), 4)
+        return ("synth_party", 20, ("phrase_build_corners", "synth_bell_bouncy", "sleigh_bell_eq", "grand_choir_finale"), 4, None)
     if "andy williams" in name or "most wonderful time" in name:
-        return ("grand_waltz", 30, ("waltz_carousel", "phrase_build_sym", "holly_jolly_garland", "cathedral_chimes"), 3)
+        return ("grand_waltz", 30, ("phrase_build_sym", "holly_jolly_garland", "waltz_carousel", "cathedral_chimes"), 4, (62.0, 76.0))
     if "burl ives" in name or "holly jolly" in name:
-        return ("holly_jolly", 40, ("phrase_build_cw", "holly_jolly_garland", "candy_cane_beat", "sleigh_bell_eq"), 4)
+        return ("holly_jolly", 40, ("phrase_build_cw", "holly_jolly_garland", "candy_cane_beat", "sleigh_bell_eq"), 4, None)
     if "beginning to look" in name or "bubl" in name:
-        return ("cozy_crooner", 50, ("cathedral_chimes", "phrase_build_sym", "c9_beat_twinkle", "holly_jolly_garland"), 4)
+        return ("cozy_crooner", 50, ("cathedral_chimes", "phrase_build_sym", "c9_beat_twinkle", "holly_jolly_garland"), 4, None)
     if "snowman" in name and "frosty" not in name and "frozen" not in name:
-        return ("frosty_pop", 60, ("snowman_blizzard", "phrase_build_corners", "sleigh_bell_eq", "cathedral_chimes"), 4)
+        return ("frosty_pop", 60, ("snowman_blizzard", "phrase_build_corners", "sleigh_bell_eq", "cathedral_chimes"), 4, None)
     if "rockin" in name or "brenda lee" in name:
-        return ("tree_party", 65, ("phrase_build_cw", "c9_beat_twinkle", "candy_cane_beat", "sleigh_bell_eq"), 4)
+        return ("tree_party", 65, ("phrase_build_cw", "c9_beat_twinkle", "candy_cane_beat", "sleigh_bell_eq"), 4, None)
     if "last christmas" in name or "wham" in name:
-        return ("winter_pop", 70, ("snowman_blizzard", "phrase_build_sym", "cathedral_chimes", "sleigh_bell_eq"), 4)
+        return ("winter_pop", 70, ("snowman_blizzard", "phrase_build_sym", "cathedral_chimes", "sleigh_bell_eq"), 4, None)
     if "santa tell me" in name or "ariana" in name:
-        return ("pop_sparkle", 72, ("phrase_build_corners", "synth_bell_bouncy", "sleigh_bell_eq", "grand_choir_finale"), 4)
+        return ("pop_sparkle", 72, ("phrase_build_corners", "synth_bell_bouncy", "sleigh_bell_eq", "grand_choir_finale"), 4, None)
     if "gwen stefani" in name or "feel like christmas" in name:
-        return ("modern_party", 74, ("phrase_build_cw", "synth_bell_bouncy", "sleigh_bell_eq", "grand_choir_finale"), 4)
+        return ("modern_party", 74, ("phrase_build_cw", "synth_bell_bouncy", "sleigh_bell_eq", "grand_choir_finale"), 4, None)
     if "mistletoe" in name or "justin bieber" in name:
-        return ("cozy_groove", 76, ("holly_jolly_garland", "phrase_build_sym", "snowman_blizzard", "cathedral_chimes"), 4)
+        return ("cozy_groove", 76, ("holly_jolly_garland", "phrase_build_sym", "snowman_blizzard", "cathedral_chimes"), 4, None)
     if "underneath the tree" in name or "kelly clarkson" in name:
-        return ("big_band_pop", 78, ("phrase_build_cw", "c9_beat_twinkle", "sleigh_bell_eq", "grand_choir_finale"), 4)
+        return ("big_band_pop", 78, ("phrase_build_cw", "c9_beat_twinkle", "sleigh_bell_eq", "grand_choir_finale"), 4, None)
     if "all i want" in name or "mariah" in name:
-        return ("mariah_showstopper", 80, ("phrase_build_sym", "candy_cane_beat", "sleigh_bell_eq", "grand_choir_finale"), 4)
+        return ("mariah_showstopper", 80, ("phrase_build_sym", "candy_cane_beat", "sleigh_bell_eq", "grand_choir_finale"), 4, None)
     if "band aid" in name or "do they know" in name:
-        return ("stadium_anthem", 85, ("cathedral_chimes", "phrase_build_corners", "sleigh_bell_eq", "grand_choir_finale"), 4)
+        return ("stadium_anthem", 85, ("cathedral_chimes", "phrase_build_corners", "sleigh_bell_eq", "grand_choir_finale"), 4, None)
     if "feliz navidad" in name or "feliciano" in name:
-        return ("feliz_fiesta", 90, ("phrase_build_cw", "candy_cane_beat", "sleigh_bell_eq", "grand_choir_finale"), 4)
+        return ("feliz_fiesta", 90, ("phrase_build_cw", "candy_cane_beat", "sleigh_bell_eq", "grand_choir_finale"), 4, None)
     if "happy xmas" in name or "war is over" in name or "lennon" in name or "john & yoko" in name:
-        return ("choir_waltz_finale", 95, ("waltz_carousel", "phrase_build_sym", "cathedral_chimes", "grand_choir_finale"), 3)
-    return ("holiday_pop", 68, ("phrase_build_cw", "c9_beat_twinkle", "phrase_build_sym", "grand_choir_finale"), None)
+        return ("choir_waltz_finale", 95, ("waltz_carousel", "phrase_build_sym", "cathedral_chimes", "grand_choir_finale"), 3, None)
+    return ("holiday_pop", 68, ("phrase_build_cw", "c9_beat_twinkle", "phrase_build_sym", "grand_choir_finale"), None, None)
 
 
 def discover_christmas_pop_tracks(mp3_dir=None, shuffle=False):
@@ -439,7 +439,7 @@ def _find_true_beat1_sequence(
     return first_b1_idx, states, margin
 
 
-def analyze_track_complete(pcm_bytes, meter_hint=None, fps=FPS):
+def analyze_track_complete(pcm_bytes, meter_hint=None, bpm_range=None, fps=FPS):
     """Full MIR pipeline: 45 FPS bands + 4096-pt chroma/tonic + DP beats + Beat-1 downbeat."""
     samples = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32) / 32768.0
     total_s = len(samples) / float(SAMPLE_RATE)
@@ -578,8 +578,9 @@ def analyze_track_complete(pcm_bytes, meter_hint=None, fps=FPS):
     ac = _fft_autocorr(seg_flux)
     bac = _fft_autocorr(seg_bflux)
 
-    min_lag = max(4, int(math.floor(fps * 60.0 / 175.0)))
-    max_lag = min(len(ac) - 2, int(math.ceil(fps * 60.0 / 78.0)))
+    bpm_lo, bpm_hi = bpm_range if bpm_range is not None else (62.0, 175.0)
+    min_lag = max(4, int(math.floor(fps * 60.0 / bpm_hi)))
+    max_lag = min(len(ac) - 2, int(math.ceil(fps * 60.0 / bpm_lo)))
 
     best_lag = fps * 60.0 / 120.0
     best_score = -1.0
@@ -1358,9 +1359,9 @@ class UnifiedChristmasPopRenderer:
 
 
 def _prepare_track_data(path, audio_backend, volume):
-    arc_id, _rank, scene_seq, meter_hint = _classify_christmas_track(path)
+    arc_id, _rank, scene_seq, meter_hint, bpm_range = _classify_christmas_track(path)
     pcm_bytes = decode_audio_ffmpeg(path)
-    analysis = analyze_track_complete(pcm_bytes, meter_hint=meter_hint, fps=FPS)
+    analysis = analyze_track_complete(pcm_bytes, meter_hint=meter_hint, bpm_range=bpm_range, fps=FPS)
     if audio_backend in ("pw-play", "aplay") and volume < 99.5:
         arr = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32)
         arr *= max(0.01, min(1.0, volume / 100.0))
@@ -1541,10 +1542,10 @@ def main():
     if args.analyze_only:
         print("Christmas Pop DP Beat-Tracking & True Beat-1 Analysis:")
         for idx, p in enumerate(tracks, 1):
-            arc_id, _, _, mhint = _classify_christmas_track(p)
+            arc_id, _, _, mhint, brange = _classify_christmas_track(p)
             t0 = time.monotonic()
             pcm = decode_audio_ffmpeg(p)
-            an = analyze_track_complete(pcm, meter_hint=mhint, fps=FPS)
+            an = analyze_track_complete(pcm, meter_hint=mhint, bpm_range=brange, fps=FPS)
             ms = (time.monotonic() - t0) * 1000.0
             bn = os.path.basename(p)[:40]
             print(
