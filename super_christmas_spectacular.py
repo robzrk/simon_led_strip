@@ -182,11 +182,17 @@ def load_blacklist():
         return set()
 
 
-def _write_current_song(path, title):
+def _write_current_song(path, title, analysis=None):
     try:
+        payload = {"path": path, "title": title, "filename": os.path.basename(path)}
+        if analysis:
+            payload["bpm"] = analysis.get("bpm")
+            payload["beats_per_bar"] = analysis.get("beats_per_bar")
+            payload["beat1_margin"] = analysis.get("beat1_margin")
+            payload["tonic"] = f"{analysis.get('tonic_name', '')} {analysis.get('key_mode', '')}".strip()
         tmp = CURRENT_SONG_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"path": path, "title": title, "filename": os.path.basename(path)}, f)
+            json.dump(payload, f)
         os.replace(tmp, CURRENT_SONG_FILE)
     except OSError:
         pass
@@ -476,7 +482,7 @@ def main():
 
             played += 1
             track_stop["stop"] = False
-            _write_current_song(data["path"], data["title"])
+            _write_current_song(data["path"], data["title"], data.get("analysis"))
             play_prepared_track(
                 strip,
                 renderer,

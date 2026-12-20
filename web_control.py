@@ -35,6 +35,7 @@ QUEUE_FILE = os.path.join(RUN_DIR, "queue.json" if RUN_DIR == "/run/led-web" els
 CURRENT_SONG_FILE = os.path.join(RUN_DIR, "current_song.json" if RUN_DIR == "/run/led-web" else "led_web_current_song.json")
 BEAT_DEBUG_FLAG = os.path.join(RUN_DIR, "beat_debug" if RUN_DIR == "/run/led-web" else "led_web_beat_debug")
 BLACKLIST_FILE = os.path.join(SCRIPT_DIR, "blacklist.json")
+FLAGGED_FILE = os.path.join(SCRIPT_DIR, "flagged_songs.json")
 AUDIO_EXTS = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".opus")
 
 SHOWS = {
@@ -122,6 +123,24 @@ def write_blacklist(items):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(sorted(set(items)), f, indent=2)
     os.replace(tmp, BLACKLIST_FILE)
+
+
+def read_flagged():
+    if not os.path.isfile(FLAGGED_FILE):
+        return []
+    try:
+        with open(FLAGGED_FILE, "r", encoding="utf-8") as f:
+            items = json.load(f)
+        return items if isinstance(items, list) else []
+    except (OSError, json.JSONDecodeError):
+        return []
+
+
+def write_flagged(items):
+    tmp = FLAGGED_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items, f, indent=2)
+    os.replace(tmp, FLAGGED_FILE)
 
 
 def list_all_songs(query=""):
@@ -258,6 +277,34 @@ class ShowController:
         with self.lock:
             bl = [x for x in read_blacklist() if x != filename]
             write_blacklist(bl)
+
+    def flag_current_song(self, issue="wrong_time_signature_or_beat"):
+        with self.lock:
+            info = self._current_song_info()
+            if not info or not info.get("filename"):
+                raise RuntimeError("No song is currently playing to flag.")
+            fname = str(info["filename"])
+            flagged = read_flagged()
+            # Update existing entry or append new one
+            entry = {
+                "filename": fname,
+                "title": info.get("title") or os.path.splitext(fname)[0],
+                "bpm": info.get("bpm"),
+                "beats_per_bar": info.get("beats_per_bar"),
+                "beat1_margin": info.get("beat1_margin"),
+                "tonic": info.get("tonic"),
+                "issue": issue,
+                "flagged_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            }
+            flagged = [x for x in flagged if x.get("filename") != fname]
+            flagged.append(entry)
+            write_flagged(flagged)
+            return entry
+
+    def unflag_song(self, filename):
+        with self.lock:
+            flagged = [x for x in read_flagged() if x.get("filename") != filename]
+            write_flagged(flagged)
 
     def toggle_beat_debug(self):
         with self.lock:
@@ -420,6 +467,7 @@ class ShowController:
             "beat_debug": os.path.exists(BEAT_DEBUG_FLAG),
             "queue": queue,
             "blacklist": read_blacklist(),
+            "flagged": read_flagged(),
             "recent_log": recent_log,
         }
 
@@ -530,6 +578,7 @@ def _render_html():
       <div class="btn-row">
         <button class="btn play" onclick="api('/api/show/skip')">Skip</button>
         <button class="btn" style="background:#b45309; color:#fff;" onclick="api('/api/blacklist/current')">Blacklist &amp; Skip</button>
+        <button class="btn" style="background:#7c3aed; color:#fff;" onclick="api('/api/flag/current')">Flag Beat/Meter</button>
         <button id="dbg-btn" class="btn secondary" onclick="api('/api/debug/toggle')">Beat Debug: OFF</button>
         <button class="btn stop" onclick="api('/api/show/stop')">Stop</button>
       </div>
@@ -552,6 +601,11 @@ def _render_html():
 
   <h2>Spectaculars</h2>
   {cards_html}
+
+  <div id="flag-section" style="display:none;">
+    <h2>Flagged Beat / Time Signature Issues (<span id="flag-count">0</span>)</h2>
+    <div class="status-box" id="flag-list"></div>
+  </div>
 
   <div id="bl-section" style="display:none;">
     <h2>Blacklisted Songs (<span id="bl-count">0</span>)</h2>
@@ -592,7 +646,7 @@ function applyStatus(s) {{
       row.className = 'song-item';
       const nm = document.createElement('div');
       nm.className = 'song-name';
-      nm.textContent = fn.replace(/\.[^.]+$/, '');
+      nm.textContent = fn.replace(/\\.[^.]+$/, '');
       const btn = document.createElement('button');
       btn.className = 'btn secondary';
       btn.style.padding = '4px 9px';
@@ -605,6 +659,34 @@ function applyStatus(s) {{
     }});
   }} else {{
     blSec.style.display = 'none';
+  }}
+  const flSec = document.getElementById('flag-section');
+  const flList = document.getElementById('flag-list');
+  const fl = s.flagged || [];
+  document.getElementById('flag-count').textContent = fl.length;
+  if (fl.length > 0) {{
+    flSec.style.display = 'block';
+    flList.innerHTML = '';
+    fl.forEach(item => {{
+      const row = document.createElement('div');
+      row.className = 'song-item';
+      const nm = document.createElement('div');
+      nm.className = 'song-name';
+      const meta = (item.bpm ? item.bpm.toFixed(1) + ' BPM' : '') + (item.beats_per_bar ? ' | ' + item.beats_per_bar + '/4' : '');
+      nm.textContent = item.title + (meta ? ' (' + meta + ')' : '');
+      nm.title = nm.textContent;
+      const btn = document.createElement('button');
+      btn.className = 'btn secondary';
+      btn.style.padding = '4px 9px';
+      btn.style.fontSize = '0.78rem';
+      btn.textContent = 'Clear';
+      btn.onclick = () => api('/api/flag/remove', {{filename: item.filename}});
+      row.appendChild(nm);
+      row.appendChild(btn);
+      flList.appendChild(row);
+    }});
+  }} else {{
+    flSec.style.display = 'none';
   }}
   const qw = document.getElementById('queue-wrap');
   const ql = document.getElementById('queue-list');
@@ -803,6 +885,10 @@ class ControlHandler(BaseHTTPRequestHandler):
                 CONTROLLER.blacklist_current_and_skip()
             elif self.path == "/api/blacklist/remove":
                 CONTROLLER.unblacklist_song(body.get("filename", ""))
+            elif self.path == "/api/flag/current":
+                CONTROLLER.flag_current_song()
+            elif self.path == "/api/flag/remove":
+                CONTROLLER.unflag_song(body.get("filename", ""))
             elif self.path == "/api/debug/toggle":
                 CONTROLLER.toggle_beat_debug()
             elif self.path == "/api/queue/add":
