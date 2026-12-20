@@ -1,0 +1,18 @@
+[Unit]
+Description=Window LED Strip Web Control UI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/rzirkel/simon_led_strip
+RuntimeDirectory=led-web
+ExecStart=/usr/bin/python3 /home/rzirkel/simon_led_strip/web_control.py --port 8080
+Restart=on-failure
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/rzirkel
+Environment=SUDO_USER=rzirkel
+
+[Install]
+WantedBy=multi-user.target
