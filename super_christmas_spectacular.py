@@ -43,9 +43,10 @@ from first_led_red import (
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 CACHE_PATH = os.path.join(SCRIPT_DIR, "beat_cache.json")
-DEFAULT_QUEUE_FILE = (
-    "/run/led-web/queue.json" if os.path.isdir("/run/led-web") else "/tmp/led_web_queue.json"
-)
+BLACKLIST_PATH = os.path.join(SCRIPT_DIR, "blacklist.json")
+RUN_DIR = "/run/led-web" if os.path.isdir("/run/led-web") else "/tmp"
+CURRENT_SONG_FILE = os.path.join(RUN_DIR, "current_song.json" if RUN_DIR == "/run/led-web" else "led_web_current_song.json")
+DEFAULT_QUEUE_FILE = os.path.join(RUN_DIR, "queue.json" if RUN_DIR == "/run/led-web" else "led_web_queue.json")
 
 EXCLUDE_KEYWORDS = (
     "superkitties",
@@ -170,8 +171,30 @@ def classify_super_track(path):
     return ("holiday_super", ("phrase_build_cw", "c9_beat_twinkle", "phrase_build_sym", "grand_choir_finale"), None, None)
 
 
+def load_blacklist():
+    if not os.path.isfile(BLACKLIST_PATH):
+        return set()
+    try:
+        with open(BLACKLIST_PATH, "r", encoding="utf-8") as f:
+            items = json.load(f)
+        return set(items) if isinstance(items, list) else set()
+    except (OSError, json.JSONDecodeError):
+        return set()
+
+
+def _write_current_song(path, title):
+    try:
+        tmp = CURRENT_SONG_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"path": path, "title": title, "filename": os.path.basename(path)}, f)
+        os.replace(tmp, CURRENT_SONG_FILE)
+    except OSError:
+        pass
+
+
 def discover_super_tracks(mp3_dir=None, shuffle=True):
     candidates = [mp3_dir] if mp3_dir else list(_default_mp3_dirs())
+    bl = load_blacklist()
     seen = set()
     tracks = []
     for d in candidates:
@@ -180,7 +203,10 @@ def discover_super_tracks(mp3_dir=None, shuffle=True):
                 real = os.path.realpath(p)
                 if real in seen:
                     continue
-                bn = os.path.basename(p).lower()
+                base = os.path.basename(p)
+                if base in bl:
+                    continue
+                bn = base.lower()
                 if any(ex in bn for ex in EXCLUDE_KEYWORDS):
                     continue
                 seen.add(real)
@@ -369,15 +395,19 @@ def main():
 
     def _peek_next_default_path():
         nonlocal cursor
-        if cursor >= len(tracks):
-            if not args.loop:
-                return None
-            if args.shuffle:
-                random.shuffle(tracks)
-            cursor = 0
-        p = tracks[cursor]
-        cursor += 1
-        return p
+        bl = load_blacklist()
+        for _ in range(len(tracks) + 1):
+            if cursor >= len(tracks):
+                if not args.loop:
+                    return None
+                if args.shuffle:
+                    random.shuffle(tracks)
+                cursor = 0
+            p = tracks[cursor]
+            cursor += 1
+            if os.path.basename(p) not in bl:
+                return p
+        return None
 
     def _start_prefetch(path):
         nonlocal prefetch_path, prefetch_box, prefetch_thread
@@ -434,6 +464,11 @@ def main():
             if data is None or app_stop["stop"]:
                 continue
 
+            # Skip if this song was blacklisted while prefetching
+            if os.path.basename(data["path"]) in load_blacklist():
+                del data
+                continue
+
             # 2. Immediately begin prefetching the NEXT song in the background while THIS song plays!
             next_default = _peek_next_default_path()
             if next_default is not None:
@@ -441,6 +476,7 @@ def main():
 
             played += 1
             track_stop["stop"] = False
+            _write_current_song(data["path"], data["title"])
             play_prepared_track(
                 strip,
                 renderer,
@@ -460,6 +496,11 @@ def main():
     finally:
         if cast_player is not None:
             cast_player.close()
+        try:
+            if os.path.isfile(CURRENT_SONG_FILE):
+                os.remove(CURRENT_SONG_FILE)
+        except OSError:
+            pass
         strip.clear()
         strip.show()
         strip.close()

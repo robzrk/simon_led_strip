@@ -32,6 +32,9 @@ HOLIDAY_SERVICE = "holiday-window.service"
 RUN_DIR = "/run/led-web" if os.path.isdir("/run/led-web") else "/tmp"
 SHOW_LOG = os.path.join(RUN_DIR, "show.log" if RUN_DIR == "/run/led-web" else "led_web_show.log")
 QUEUE_FILE = os.path.join(RUN_DIR, "queue.json" if RUN_DIR == "/run/led-web" else "led_web_queue.json")
+CURRENT_SONG_FILE = os.path.join(RUN_DIR, "current_song.json" if RUN_DIR == "/run/led-web" else "led_web_current_song.json")
+BEAT_DEBUG_FLAG = os.path.join(RUN_DIR, "beat_debug" if RUN_DIR == "/run/led-web" else "led_web_beat_debug")
+BLACKLIST_FILE = os.path.join(SCRIPT_DIR, "blacklist.json")
 AUDIO_EXTS = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".opus")
 
 SHOWS = {
@@ -103,9 +106,28 @@ def _music_dirs():
     return dirs
 
 
+def read_blacklist():
+    if not os.path.isfile(BLACKLIST_FILE):
+        return []
+    try:
+        with open(BLACKLIST_FILE, "r", encoding="utf-8") as f:
+            items = json.load(f)
+        return sorted(set(str(x) for x in items)) if isinstance(items, list) else []
+    except (OSError, json.JSONDecodeError):
+        return []
+
+
+def write_blacklist(items):
+    tmp = BLACKLIST_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(sorted(set(items)), f, indent=2)
+    os.replace(tmp, BLACKLIST_FILE)
+
+
 def list_all_songs(query=""):
-    """Return sorted list of available audio files matching `query`."""
+    """Return sorted list of available non-blacklisted audio files matching `query`."""
     q = (query or "").strip().lower()
+    bl = set(read_blacklist())
     seen = set()
     songs = []
     for d in _music_dirs():
@@ -114,6 +136,8 @@ def list_all_songs(query=""):
         for root, _dirs, files in os.walk(d):
             for name in files:
                 if not name.lower().endswith(AUDIO_EXTS):
+                    continue
+                if name in bl:
                     continue
                 full = os.path.realpath(os.path.join(root, name))
                 if full in seen:
@@ -187,13 +211,69 @@ class ShowController:
         with self.lock:
             self._write_queue_locked([])
 
+    def _current_song_info(self):
+        if not os.path.isfile(CURRENT_SONG_FILE):
+            return None
+        try:
+            with open(CURRENT_SONG_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else None
+        except (OSError, json.JSONDecodeError):
+            return None
+
+    def _send_skip_locked(self):
+        if self.proc is not None and self.proc.poll() is None:
+            try:
+                os.kill(self.proc.pid, signal.SIGUSR1)
+            except OSError:
+                pass
+        # Also signal any child python3 running super_christmas_spectacular.py
+        subprocess.run(
+            ["pkill", "-USR1", "-f", "python3.*super_christmas_spectacular.py"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
     def skip_current_song(self):
         with self.lock:
-            if self.proc is not None and self.proc.poll() is None and self.active_show_id == "super_christmas":
+            self._send_skip_locked()
+
+    def blacklist_current_and_skip(self):
+        with self.lock:
+            info = self._current_song_info()
+            if not info or not info.get("filename"):
+                raise RuntimeError("No song is currently playing to blacklist.")
+            fname = str(info["filename"])
+            bl = read_blacklist()
+            if fname not in bl:
+                bl.append(fname)
+                write_blacklist(bl)
+            # Remove from queue if also queued
+            q = [p for p in self._read_queue_locked() if os.path.basename(p) != fname]
+            self._write_queue_locked(q)
+            self._send_skip_locked()
+            return fname
+
+    def unblacklist_song(self, filename):
+        with self.lock:
+            bl = [x for x in read_blacklist() if x != filename]
+            write_blacklist(bl)
+
+    def toggle_beat_debug(self):
+        with self.lock:
+            if os.path.exists(BEAT_DEBUG_FLAG):
                 try:
-                    os.kill(self.proc.pid, signal.SIGUSR1)
+                    os.remove(BEAT_DEBUG_FLAG)
                 except OSError:
                     pass
+                return False
+            else:
+                d = os.path.dirname(BEAT_DEBUG_FLAG)
+                if d and not os.path.isdir(d):
+                    os.makedirs(d, exist_ok=True)
+                with open(BEAT_DEBUG_FLAG, "w", encoding="utf-8") as f:
+                    f.write("1\n")
+                return True
 
     def _kill_matching_and_wait(self, pattern, exact=False, timeout_s=3.0):
         pgrep_cmd = ["pgrep", "-x", pattern] if exact else ["pgrep", "-f", pattern]
@@ -331,11 +411,15 @@ class ShowController:
                 recent_log = "\n".join(lines[-5:])
             except OSError:
                 pass
+        cur = self._current_song_info() if active_id == "super_christmas" else None
         return {
             "holiday_service": holiday,
             "active_show_id": active_id,
             "active_show_title": active_title,
+            "current_song": cur.get("title") if cur else None,
+            "beat_debug": os.path.exists(BEAT_DEBUG_FLAG),
             "queue": queue,
+            "blacklist": read_blacklist(),
             "recent_log": recent_log,
         }
 
@@ -441,10 +525,13 @@ def _render_html():
     <div class="row">
       <div>
         <strong>Now Playing:</strong> <span id="now-playing">None</span>
+        <div id="cur-song" style="color:#93c5fd; font-size:0.88rem; margin-top:3px;"></div>
       </div>
       <div class="btn-row">
-        <button class="btn secondary" onclick="api('/api/show/skip')">Skip Song</button>
-        <button class="btn stop" onclick="api('/api/show/stop')">Stop Show</button>
+        <button class="btn play" onclick="api('/api/show/skip')">Skip</button>
+        <button class="btn" style="background:#b45309; color:#fff;" onclick="api('/api/blacklist/current')">Blacklist &amp; Skip</button>
+        <button id="dbg-btn" class="btn secondary" onclick="api('/api/debug/toggle')">Beat Debug: OFF</button>
+        <button class="btn stop" onclick="api('/api/show/stop')">Stop</button>
       </div>
     </div>
     <div id="queue-wrap" style="margin-top:8px; display:none;">
@@ -465,6 +552,11 @@ def _render_html():
 
   <h2>Spectaculars</h2>
   {cards_html}
+
+  <div id="bl-section" style="display:none;">
+    <h2>Blacklisted Songs (<span id="bl-count">0</span>)</h2>
+    <div class="status-box" id="bl-list"></div>
+  </div>
 </div>
 <script>
 let busy = false;
@@ -481,7 +573,39 @@ function applyStatus(s) {{
   hb.textContent = s.holiday_service || 'unknown';
   hb.className = 'badge ' + (s.holiday_service === 'active' ? 'on' : 'off');
   document.getElementById('now-playing').textContent = s.active_show_title || 'None';
+  document.getElementById('cur-song').textContent = s.current_song ? ('Track: ' + s.current_song) : '';
+  const db = document.getElementById('dbg-btn');
+  if (db) {{
+    db.textContent = s.beat_debug ? 'Beat Debug: ON' : 'Beat Debug: OFF';
+    db.style.background = s.beat_debug ? '#0284c7' : '#334155';
+  }}
   if (s.recent_log) document.getElementById('log-box').textContent = s.recent_log;
+  const blSec = document.getElementById('bl-section');
+  const blList = document.getElementById('bl-list');
+  const bl = s.blacklist || [];
+  document.getElementById('bl-count').textContent = bl.length;
+  if (bl.length > 0) {{
+    blSec.style.display = 'block';
+    blList.innerHTML = '';
+    bl.forEach(fn => {{
+      const row = document.createElement('div');
+      row.className = 'song-item';
+      const nm = document.createElement('div');
+      nm.className = 'song-name';
+      nm.textContent = fn.replace(/\.[^.]+$/, '');
+      const btn = document.createElement('button');
+      btn.className = 'btn secondary';
+      btn.style.padding = '4px 9px';
+      btn.style.fontSize = '0.78rem';
+      btn.textContent = 'Restore';
+      btn.onclick = () => api('/api/blacklist/remove', {{filename: fn}});
+      row.appendChild(nm);
+      row.appendChild(btn);
+      blList.appendChild(row);
+    }});
+  }} else {{
+    blSec.style.display = 'none';
+  }}
   const qw = document.getElementById('queue-wrap');
   const ql = document.getElementById('queue-list');
   if (s.queue && s.queue.length > 0) {{
@@ -675,6 +799,12 @@ class ControlHandler(BaseHTTPRequestHandler):
                 CONTROLLER.stop_all_shows()
             elif self.path == "/api/show/skip":
                 CONTROLLER.skip_current_song()
+            elif self.path == "/api/blacklist/current":
+                CONTROLLER.blacklist_current_and_skip()
+            elif self.path == "/api/blacklist/remove":
+                CONTROLLER.unblacklist_song(body.get("filename", ""))
+            elif self.path == "/api/debug/toggle":
+                CONTROLLER.toggle_beat_debug()
             elif self.path == "/api/queue/add":
                 CONTROLLER.enqueue_song(
                     body.get("path", ""),

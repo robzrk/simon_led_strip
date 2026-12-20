@@ -62,6 +62,8 @@ AUDIO_PIN = 18 if HAS_RP1_PIO else 21  # Pi 5: GPIO18 (pin 12); Pi Zero 2 W: GPI
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PDM_BIN = os.path.join(SCRIPT_DIR, "pio_pdm_audio")
 GPIO_PDM_BIN = os.path.join(SCRIPT_DIR, "gpio_pdm_audio")
+_DBG_DIR = "/run/led-web" if os.path.isdir("/run/led-web") else "/tmp"
+BEAT_DEBUG_FLAG = os.path.join(_DBG_DIR, "beat_debug" if _DBG_DIR == "/run/led-web" else "led_web_beat_debug")
 
 AUDIO_LATENCY_S = {
     "pio": 0.025,
@@ -764,6 +766,8 @@ class UnifiedChristmasPopRenderer:
         self.geom = get_window_geometry(self.num_leds)
         self.brightness = max(0.01, min(1.0, float(brightness)))
         self.beat_debug = bool(beat_debug)
+        self._live_debug = False
+        self._last_debug_check = 0.0
         self.rng = random.Random(1225)
         self.phases = [self.rng.uniform(0.0, 2.0 * math.pi) for _ in range(self.num_leds)]
         self.rates = [self.rng.uniform(0.7, 1.5) for _ in range(self.num_leds)]
@@ -1329,6 +1333,23 @@ class UnifiedChristmasPopRenderer:
             tr[1] = max(float(pg), tr[1] * keep)
             tr[2] = max(float(pb), tr[2] * keep)
             strip.set_pixel(i, int(tr[0]), int(tr[1]), int(tr[2]))
+
+        # Live toggleable Top-Center Downbeat Debug overlay (1=White, 2=Cyan, 3=Yellow, 4=Magenta)
+        now_m = time.monotonic()
+        if now_m - self._last_debug_check >= 0.4:
+            self._last_debug_check = now_m
+            self._live_debug = os.path.exists(BEAT_DEBUG_FLAG)
+        if (self.beat_debug or self._live_debug) and len(g.top_l2r) >= 25:
+            bcols = ((255, 255, 255), (0, 255, 255), (255, 220, 0), (255, 0, 255))
+            ns = self.beats_per_bar
+            tw = ns * 3 + (ns - 1) * 2
+            sk = (len(g.top_l2r) - tw) // 2
+            for k in range(max(0, sk - 2), min(len(g.top_l2r), sk + tw + 2)):
+                strip.set_pixel(g.top_l2r[k], 0, 0, 0)
+            if 0 <= beat_in_bar < ns:
+                col = bcols[beat_in_bar % 4]
+                for k in range(sk + beat_in_bar * 5, sk + beat_in_bar * 5 + 3):
+                    strip.set_pixel(g.top_l2r[k], col[0], col[1], col[2])
 
         strip.show()
 
