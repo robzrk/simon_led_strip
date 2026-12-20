@@ -138,12 +138,41 @@ def pop_next_queued_song(queue_file):
 
 def _prepare_super_track(path, audio_backend, volume):
     import numpy as np
-    from audio_light_show import decode_audio_ffmpeg
+    from audio_light_show import analyze_audio, decode_audio_ffmpeg
     from christmas_pop_spectacular import analyze_track_complete
 
     arc_id, scene_seq, meter_hint, bpm_range = classify_super_track(path)
     pcm_bytes = decode_audio_ffmpeg(path)
-    analysis = analyze_track_complete(pcm_bytes, meter_hint=meter_hint, bpm_range=bpm_range, fps=FPS)
+
+    # Check persistent beat_cache.json for pre-verified DP Beat-1 & Tonic grid!
+    cached = None
+    cache_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "beat_cache.json")
+    if os.path.isfile(cache_path):
+        try:
+            key = f"{os.path.basename(path)}::{os.stat(path).st_size}"
+            with open(cache_path, "r", encoding="utf-8") as cf:
+                cached = json.load(cf).get(key)
+        except (OSError, json.JSONDecodeError):
+            cached = None
+
+    if cached is not None:
+        basic = analyze_audio(pcm_bytes, fps=FPS)
+        analysis = {
+            **basic,
+            "beat_times": cached["beat_times"],
+            "beat_in_bar": cached["beat_in_bar"],
+            "bar_nums": cached["bar_nums"],
+            "beat1_margin": cached["beat1_margin"],
+            "first_beat1_s": cached["first_beat1_s"],
+            "tonic_name": cached["tonic_name"],
+            "key_mode": cached["key_mode"],
+            "tonic_strength": basic["energy"],
+            "bpm": cached["bpm"],
+            "beats_per_bar": cached["beats_per_bar"],
+        }
+    else:
+        analysis = analyze_track_complete(pcm_bytes, meter_hint=meter_hint, bpm_range=bpm_range, fps=FPS)
+
     if audio_backend in ("pw-play", "aplay") and volume < 99.5:
         arr = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32)
         arr *= max(0.01, min(1.0, volume / 100.0))

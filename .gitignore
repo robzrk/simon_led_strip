@@ -1,3 +1,4 @@
 __pycache__
 mp3/
 gpio_pdm_audio
+beat_cache.json
