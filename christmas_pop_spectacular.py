@@ -1390,9 +1390,12 @@ def play_prepared_track(
     volume,
     stop_flag,
     cast_player=None,
+    max_seconds=None,
 ):
     analysis = data["analysis"]
     total_s = analysis["total_s"]
+    if max_seconds is not None and max_seconds < total_s:
+        total_s = float(max_seconds)
     pdm_gain = volume_to_pdm_gain(volume)
     latency_s = AUDIO_LATENCY_S.get(audio_backend, 0.0)
 
@@ -1515,6 +1518,7 @@ def main():
     parser.add_argument("--loop", action="store_true", help="Loop the show continuously until Ctrl+C")
     parser.add_argument("--no-audio", action="store_true", help="Silent light-show mode")
     parser.add_argument("--cast", default=None, help="Stream music to a Google Home Mini or Cast Speaker Group by name (e.g. 'Main floor speakers')")
+    parser.add_argument("--preview", type=float, default=None, help="Play only the first N seconds of each song (e.g. --preview 20)")
     parser.add_argument("--beat-debug", action="store_true", default=True, help="Show top-center beat counter diagnostic (default: on)")
     parser.add_argument("--no-beat-debug", dest="beat_debug", action="store_false", help="Hide top-center beat counter diagnostic")
     parser.add_argument("--analyze-only", action="store_true", help="Analyze & print BPM/meter/tonic/Beat-1 for all tracks and exit")
@@ -1644,6 +1648,7 @@ def main():
                     args.volume,
                     stop_flag,
                     cast_player=cast_player,
+                    max_seconds=args.preview,
                 )
                 del data
             if not args.loop:
