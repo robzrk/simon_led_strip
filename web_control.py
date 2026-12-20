@@ -50,27 +50,27 @@ SHOWS = {
     },
     "superkitties": {
         "title": "SuperKitties Spectacular",
-        "subtitle": "Real SuperKitties MP3s with 4-Kitty window choreography",
+        "subtitle": "Real SuperKitties MP3s with DP Beat-1 4-Kitty window choreography",
         "script": "superkitties_spectacular.py",
         "accent": "#ec407a",
         "supports_shuffle": True,
-        "supports_cast": False,
+        "supports_cast": True,
     },
     "willa": {
         "title": "Willa Su-Purr Wild Spectacular",
-        "subtitle": "Willa MP3s with BPM & time-signature locked jungle/glam lights",
+        "subtitle": "Willa MP3s with DP Beat-1, meter & tonic locked jungle/glam lights",
         "script": "willa_spectacular.py",
         "accent": "#8e24aa",
         "supports_shuffle": True,
-        "supports_cast": False,
+        "supports_cast": True,
     },
     "mario": {
         "title": "Super Mario Bros. Spectacular",
-        "subtitle": "Overworld, Underground, Starman & Bowser Peaches!",
+        "subtitle": "Overworld, Underground, Starman & Bowser Peaches (DP Beat-1 synced!)",
         "script": "mario_spectacular.py",
         "accent": "#f57c00",
         "supports_shuffle": True,
-        "supports_cast": False,
+        "supports_cast": True,
     },
 }
 

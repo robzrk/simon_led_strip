@@ -25,6 +25,7 @@ import random
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 
@@ -859,23 +860,28 @@ def _palette_for_track(path):
     return [GINNY_PINK, SPARKS_YELLOW, BUDDY_ORANGE, BITSY_TEAL]
 
 
-NON_SUPERKITTIES_KEYWORDS = ("mario", "bowser", "peaches", "luigi", "yoshi", "koopa", "starman")
+NON_SUPERKITTIES_KEYWORDS = (
+    "mario", "bowser", "peaches", "luigi", "yoshi", "koopa", "starman",
+    "christmas", "jingle bell", "feliz navidad", "snowman", "happy xmas",
+    "war is over", "mccartney", "andy williams", "burl ives", "band aid",
+    "bubl", "mistletoe", "santa tell me", "underneath the tree", "compilation",
+)
 
 
 def _discover_mp3_tracks(mp3_dir=None, shuffle=False):
-    if mp3_dir:
-        tracks = collect_tracks([mp3_dir], shuffle=False)
-    else:
-        tracks = []
-        for candidate in DEFAULT_MP3_DIRS:
-            if os.path.isdir(candidate):
-                found = [
-                    p for p in collect_tracks([candidate], shuffle=False)
-                    if not any(kw in os.path.basename(p).lower() for kw in NON_SUPERKITTIES_KEYWORDS)
-                ]
-                if found:
-                    tracks = found
-                    break
+    from christmas_pop_spectacular import _default_mp3_dirs
+    candidates = [mp3_dir] if mp3_dir else list(_default_mp3_dirs())
+    seen = set()
+    tracks = []
+    for candidate in candidates:
+        if candidate and os.path.isdir(candidate):
+            for p in collect_tracks([candidate], shuffle=False):
+                real = os.path.realpath(p)
+                if real in seen:
+                    continue
+                if not any(kw in os.path.basename(p).lower() for kw in NON_SUPERKITTIES_KEYWORDS):
+                    seen.add(real)
+                    tracks.append(p)
     if not tracks:
         return []
     if shuffle:
@@ -946,15 +952,22 @@ def main():
         action="store_true",
         help="Run synchronized light show silently without audio playback",
     )
+    parser.add_argument(
+        "--cast",
+        default=None,
+        help="Stream music to a Google Home Mini or Cast Speaker Group by name",
+    )
     args = parser.parse_args()
 
     if not (1.0 <= args.volume <= 100.0):
         parser.error("--volume must be between 1 and 100")
-    if not (10 <= args.brightness <= 100):
-        parser.error("--brightness must be between 10 and 100")
+    if not (1 <= args.brightness <= 100):
+        parser.error("--brightness must be between 1 and 100")
 
     if args.no_audio:
         audio_backend = "none"
+    elif args.cast:
+        audio_backend = "cast"
     elif HAS_RP1_PIO and os.path.exists(PDM_BIN):
         audio_backend = "pio"
     elif os.path.exists("/dev/gpiomem") and os.path.exists(GPIO_PDM_BIN):
@@ -980,10 +993,15 @@ def main():
         stop_flag["stop"] = True
 
     signal.signal(signal.SIGTERM, _on_sig)
+    signal.signal(signal.SIGINT, _on_sig)
 
     pdm_gain = volume_to_pdm_gain(args.volume)
     strip = WS2812BStrip(pin=args.led_pin, num_leds=args.num_leds)
     renderer = SuperKittiesRenderer(args.num_leds, brightness=args.brightness / 100.0)
+    cast_player = None
+    if args.cast and use_mp3:
+        from cast_audio import CastTrackPlayer
+        cast_player = CastTrackPlayer(args.cast, volume=args.volume if args.volume != 100.0 else 65.0)
 
     print("=" * 68)
     print("  SUPERKITTIES LIGHT & MUSIC SPECTACULAR — MEOW!")
@@ -991,7 +1009,9 @@ def main():
     print(
         f"  LEDs:  GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (12A current cap)"
     )
-    if audio_backend == "pio":
+    if cast_player is not None:
+        audio_desc = f"Google Cast -> {args.cast} @ volume {int(cast_player.volume * 100)}%"
+    elif audio_backend == "pio":
         audio_desc = f"GPIO{args.audio_pin} 4 MHz DMA PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
     elif audio_backend == "gpio-pdm":
         audio_desc = f"GPIO{args.audio_pin} (pin 40) 1.92 MHz HW PCM PDM @ volume {args.volume:.0f}/100 (gain {pdm_gain:.2f})"
@@ -1002,7 +1022,7 @@ def main():
     print(f"  Audio: {audio_desc}")
     if use_mp3:
         src_dir = os.path.dirname(mp3_tracks[0])
-        print(f"  Mode:  REAL MP3 Beat-Reactive Show ({len(mp3_tracks)} tracks from {src_dir})")
+        print(f"  Mode:  REAL MP3 DP Beat-1 Show ({len(mp3_tracks)} tracks from {src_dir})")
     else:
         print(f"  Mode:  Built-in Synthesizer ({len(SUPERKITTIES_SONGS)} songs)")
     print("  Press Ctrl+C anytime to stop.")
@@ -1010,36 +1030,136 @@ def main():
 
     try:
         if use_mp3:
+            import numpy as np
+            from christmas_pop_spectacular import (
+                AUDIO_LATENCY_S,
+                _start_audio_process_safe,
+                _stop_audio_process,
+                analyze_track_complete,
+            )
             tracks = [mp3_tracks[args.song - 1]] if args.song is not None else mp3_tracks
             beat_renderer = WindowBeatRenderer(
                 args.num_leds,
                 palette=[GINNY_PINK, SPARKS_YELLOW, BUDDY_ORANGE, BITSY_TEAL],
                 brightness=args.brightness / 100.0,
             )
+
+            def _prep_sk(path, min_s=1.4):
+                res = {"data": None, "err": None}
+
+                def _w():
+                    try:
+                        pcm = decode_audio_ffmpeg(path)
+                        an = analyze_track_complete(pcm, meter_hint=4, fps=AUDIO_FPS)
+                        if audio_backend in ("pw-play", "aplay") and args.volume < 99.5:
+                            arr = np.frombuffer(pcm, dtype="<i2").astype(np.float32) * max(0.01, min(1.0, args.volume / 100.0))
+                            pb = np.clip(arr, -32768, 32767).astype("<i2").tobytes()
+                            del pcm
+                        else:
+                            pb = pcm
+                        res["data"] = {"path": path, "title": os.path.splitext(os.path.basename(path))[0], "an": an, "pb": pb}
+                    except Exception as exc:
+                        res["err"] = exc
+
+                th = threading.Thread(target=_w, daemon=True)
+                th.start()
+                t0 = time.monotonic()
+                while not stop_flag["stop"] and (th.is_alive() or (time.monotonic() - t0) < min_s):
+                    el = (time.monotonic() - t0) % 1.8
+                    renderer.render_interlude(strip, el, 1.8)
+                    time.sleep(0.02)
+                th.join(timeout=0.5)
+                if res["err"] is not None:
+                    print(f"  Skipping {os.path.basename(path)}: {res['err']}", file=sys.stderr, flush=True)
+                    return None
+                return res["data"]
+
             while not stop_flag["stop"]:
                 for idx, path in enumerate(tracks, 1):
                     if stop_flag["stop"]:
                         break
-                    beat_renderer.palette = _palette_for_track(path)
-                    play_track(
-                        strip,
-                        beat_renderer,
-                        path,
-                        idx,
-                        len(tracks),
-                        audio_backend,
-                        args.audio_pin,
-                        args.volume,
-                        stop_flag,
+                    data = _prep_sk(path, min_s=0.6 if idx == 1 else 1.5)
+                    if data is None or stop_flag["stop"]:
+                        continue
+                    an = data["an"]
+                    total_s = min(an["total_s"], float(args.preview)) if args.preview is not None else an["total_s"]
+                    print(f"\n[{idx}/{len(tracks)}] {data['title']}", flush=True)
+                    print(
+                        f"  DP Grid: {an['bpm']:.2f} BPM | {an['beats_per_bar']}/4 | "
+                        f"Tonic: {an['tonic_name']} {an['key_mode']} | Beat-1 @ {an['first_beat1_s']:.2f}s",
+                        flush=True,
                     )
-                    if idx < len(tracks) and not stop_flag["stop"]:
+                    beat_renderer.palette = _palette_for_track(path)
+                    beat_renderer.reset()
+                    proc, feeder = None, None
+                    if cast_player is not None:
+                        print(f"  Casting to Google Home: {cast_player.device_name}...", flush=True)
+                        cast_player.start_track(path, title=data["title"])
                         t0 = time.monotonic()
+                    else:
+                        proc = _start_audio_process_safe(audio_backend, args.audio_pin, pdm_gain)
+
+                        def _feed():
+                            if proc is None or proc.stdin is None:
+                                return
+                            try:
+                                proc.stdin.write(data["pb"])
+                                proc.stdin.close()
+                            except (BrokenPipeError, OSError):
+                                pass
+
+                        feeder = threading.Thread(target=_feed, daemon=True)
+                        t0 = time.monotonic()
+                        feeder.start()
+
+                    last_t = t0
+                    last_dp = -1
+                    bt_arr = an["beat_times"]
+                    n_frames = len(an["energy"])
+                    lat_s = AUDIO_LATENCY_S.get(audio_backend, 0.0)
+                    early = False
+                    try:
                         while not stop_flag["stop"]:
-                            el = time.monotonic() - t0
-                            if el >= 1.5:
+                            now = time.monotonic()
+                            if cast_player is not None:
+                                if cast_player.is_finished():
+                                    break
+                                elapsed = cast_player.get_elapsed()
+                            else:
+                                elapsed = (now - t0) - lat_s
+                            if elapsed >= total_s:
                                 break
-                            renderer.render_interlude(strip, el, 1.5)
-                            time.sleep(0.02)
+                            if elapsed < 0.0:
+                                time.sleep(0.005)
+                                continue
+                            dt = max(0.001, min(0.1, now - last_t))
+                            last_t = now
+                            f_idx = min(n_frames - 1, int(elapsed * an["fps"]))
+                            dp_k = bisect.bisect_right(bt_arr, elapsed) - 1
+                            is_beat = dp_k > last_dp and dp_k >= 0
+                            if is_beat:
+                                last_dp = dp_k
+                            beat_renderer.render(
+                                strip, elapsed, dt,
+                                float(an["bass"][f_idx]), float(an["mid"][f_idx]),
+                                float(an["high"][f_idx]), float(an["energy"][f_idx]),
+                                is_beat,
+                            )
+                            slp = (1.0 / AUDIO_FPS) - (time.monotonic() - now)
+                            if slp > 0.002:
+                                time.sleep(slp)
+                        early = stop_flag["stop"]
+                    except KeyboardInterrupt:
+                        stop_flag["stop"] = True
+                        early = True
+                        raise
+                    finally:
+                        if cast_player is not None:
+                            cast_player.stop_track()
+                        _stop_audio_process(proc, immediate=early)
+                        if feeder is not None:
+                            feeder.join(timeout=0.5)
+                    del data
                 if not args.loop:
                     break
         else:
@@ -1081,6 +1201,8 @@ def main():
         stop_flag["stop"] = True
         print("\nShow stopped.", flush=True)
     finally:
+        if cast_player is not None:
+            cast_player.close()
         strip.clear()
         strip.show()
         strip.close()

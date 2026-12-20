@@ -31,6 +31,7 @@ Examples:
 """
 
 import argparse
+import bisect
 import colorsys
 import math
 import os
@@ -47,14 +48,19 @@ import numpy as np
 from audio_light_show import (
     FPS,
     SAMPLE_RATE,
-    _start_audio_process,
     add_rgb,
-    analyze_audio,
     collect_tracks,
     decode_audio_ffmpeg,
     lerp,
     scale,
     volume_to_pdm_gain,
+)
+from christmas_pop_spectacular import (
+    AUDIO_LATENCY_S,
+    _default_mp3_dirs,
+    _start_audio_process_safe,
+    _stop_audio_process,
+    analyze_track_complete,
 )
 from first_led_red import (
     GPIO_PIN as LED_PIN,
@@ -92,20 +98,6 @@ PEACH_GOLD = (255, 170, 90)
 BOWSER_PURPLE = (145, 0, 230)
 
 
-def _default_mp3_dirs():
-    dirs = [os.path.join(SCRIPT_DIR, "mp3"), os.path.expanduser("~/Music")]
-    sudo_user = os.environ.get("SUDO_USER")
-    if sudo_user:
-        import pwd
-        try:
-            sudo_music = os.path.join(pwd.getpwnam(sudo_user).pw_dir, "Music")
-            if sudo_music not in dirs:
-                dirs.append(sudo_music)
-        except KeyError:
-            pass
-    return tuple(dirs)
-
-
 def _classify_world(path):
     """Map an MP3 filename to its Mario World choreography & concert order."""
     name = os.path.basename(path).lower()
@@ -128,17 +120,17 @@ def _classify_world(path):
 
 def discover_mario_tracks(mp3_dir=None, shuffle=False):
     candidates = [mp3_dir] if mp3_dir else list(_default_mp3_dirs())
+    seen = set()
     tracks = []
     for d in candidates:
         if d and os.path.isdir(d):
-            found = collect_tracks([d], shuffle=False)
-            mario_found = [
-                p for p in found
-                if any(kw in os.path.basename(p).lower() for kw in MARIO_KEYWORDS)
-            ]
-            if mario_found:
-                tracks = mario_found
-                break
+            for p in collect_tracks([d], shuffle=False):
+                real = os.path.realpath(p)
+                if real in seen:
+                    continue
+                if any(kw in os.path.basename(p).lower() for kw in MARIO_KEYWORDS):
+                    seen.add(real)
+                    tracks.append(p)
     if shuffle:
         random.shuffle(tracks)
     else:
@@ -474,24 +466,8 @@ class MarioSpectacularRenderer:
         strip.show()
 
 
-def play_mario_track(
-    strip,
-    renderer,
-    path,
-    track_num,
-    total_tracks,
-    audio_backend,
-    audio_pin,
-    volume,
-    stop_flag,
-    max_loop_seconds=55.0,
-    play_full=False,
-):
+def _prepare_mario_data(path, audio_backend, volume, max_loop_seconds=55.0, play_full=False):
     world_id, world_label, _rank, always_full = _classify_world(path)
-    title = os.path.splitext(os.path.basename(path))[0]
-    print(f"\n[{track_num}/{total_tracks}] {world_label}", flush=True)
-    print(f"  Track: {title}", flush=True)
-
     pcm_bytes = decode_audio_ffmpeg(path)
 
     # Trim long 3-minute NES loops cleanly with a 2-second fade-out unless --full is set
@@ -504,123 +480,162 @@ def play_mario_track(
                 arr[-fade_len:] *= np.linspace(1.0, 0.0, fade_len, dtype=np.float32)
             pcm_bytes = arr.astype("<i2").tobytes()
 
-    analysis = analyze_audio(pcm_bytes, fps=FPS)
-    total_s = analysis["total_s"]
-    pdm_gain = volume_to_pdm_gain(volume)
-
-    play_bytes = pcm_bytes
+    analysis = analyze_track_complete(pcm_bytes, meter_hint=4, fps=FPS)
     if audio_backend in ("pw-play", "aplay") and volume < 99.5:
         arr = np.frombuffer(pcm_bytes, dtype="<i2").astype(np.float32)
         arr *= max(0.01, min(1.0, volume / 100.0))
         play_bytes = np.clip(arr, -32768, 32767).astype("<i2").tobytes()
+        del pcm_bytes
+    else:
+        play_bytes = pcm_bytes
+    return {
+        "path": path,
+        "title": os.path.splitext(os.path.basename(path))[0],
+        "world_id": world_id,
+        "world_label": world_label,
+        "always_full": always_full,
+        "analysis": analysis,
+        "play_bytes": play_bytes,
+    }
 
-    print(f"  Playing ({total_s:.1f}s) | World choreography: {world_id}", flush=True)
-    renderer.reset(world_id)
-    strip.clear()
-    strip.show()
 
-    proc = _start_audio_process(audio_backend, audio_pin, pdm_gain)
+def play_prepared_mario(
+    strip,
+    renderer,
+    data,
+    track_num,
+    total_tracks,
+    audio_backend,
+    audio_pin,
+    volume,
+    stop_flag,
+    cast_player=None,
+    max_seconds=None,
+):
+    an = data["analysis"]
+    total_s = min(an["total_s"], float(max_seconds)) if max_seconds is not None else an["total_s"]
+    pdm_gain = volume_to_pdm_gain(volume)
+    latency_s = AUDIO_LATENCY_S.get(audio_backend, 0.0)
 
-    def _feed():
-        if proc is None or proc.stdin is None:
-            return
-        try:
-            proc.stdin.write(play_bytes)
-            proc.stdin.close()
-        except (BrokenPipeError, OSError):
-            pass
+    print(f"\n[{track_num}/{total_tracks}] {data['world_label']} — {data['title']}", flush=True)
+    print(
+        f"  DP Grid: {an['bpm']:.2f} BPM | {an['beats_per_bar']}/4 | "
+        f"Tonic: {an['tonic_name']} {an['key_mode']} | Beat-1 @ {an['first_beat1_s']:.2f}s | {total_s:.1f}s",
+        flush=True,
+    )
+    renderer.reset(data["world_id"])
 
-    feeder = threading.Thread(target=_feed, daemon=True)
-    t0 = time.monotonic()
-    feeder.start()
+    proc = None
+    feeder = None
+    if cast_player is not None:
+        print(f"  Casting to Google Home: {cast_player.device_name}...", flush=True)
+        cast_player.start_track(data["path"], title=data["title"])
+        t0 = time.monotonic()
+    else:
+        proc = _start_audio_process_safe(audio_backend, audio_pin, pdm_gain)
+
+        def _feed():
+            if proc is None or proc.stdin is None:
+                return
+            try:
+                proc.stdin.write(data["play_bytes"])
+                proc.stdin.close()
+            except (BrokenPipeError, OSError):
+                pass
+
+        feeder = threading.Thread(target=_feed, daemon=True)
+        t0 = time.monotonic()
+        feeder.start()
 
     last_t = t0
     last_frame_idx = -1
-    n_frames = len(analysis["energy"])
+    last_dp_beat = -1
+    bt_arr = an["beat_times"]
+    n_frames = len(an["energy"])
+    early_exit = False
     try:
         while not stop_flag["stop"]:
             now = time.monotonic()
-            elapsed = now - t0
+            if cast_player is not None:
+                if cast_player.is_finished():
+                    break
+                elapsed = cast_player.get_elapsed()
+            else:
+                elapsed = (now - t0) - latency_s
             if elapsed >= total_s:
                 break
+            if elapsed < 0.0:
+                time.sleep(0.005)
+                continue
             dt = max(0.001, min(0.1, now - last_t))
             last_t = now
 
-            f_idx = min(n_frames - 1, int(elapsed * analysis["fps"]))
-            is_beat = False
-            if f_idx > last_frame_idx:
-                lo = max(0, last_frame_idx + 1)
-                is_beat = bool(np.any(analysis["beats"][lo : f_idx + 1]))
+            f_idx = min(n_frames - 1, int(elapsed * an["fps"]))
+            # Trigger beats directly from DP-tracked beat_times so Mario jumps & ?-blocks lock to the true beat!
+            dp_k = bisect.bisect_right(bt_arr, elapsed) - 1
+            is_beat = dp_k > last_dp_beat and dp_k >= 0
+            if is_beat:
+                last_dp_beat = dp_k
+            elif f_idx > last_frame_idx:
                 last_frame_idx = f_idx
 
             renderer.render(
                 strip,
                 elapsed,
                 dt,
-                float(analysis["bass"][f_idx]),
-                float(analysis["mid"][f_idx]),
-                float(analysis["high"][f_idx]),
-                float(analysis["energy"][f_idx]),
+                float(an["bass"][f_idx]),
+                float(an["mid"][f_idx]),
+                float(an["high"][f_idx]),
+                float(an["energy"][f_idx]),
                 is_beat,
             )
 
             sleep_for = (1.0 / FPS) - (time.monotonic() - now)
             if sleep_for > 0.002:
                 time.sleep(sleep_for)
+        early_exit = stop_flag["stop"]
+    except KeyboardInterrupt:
+        stop_flag["stop"] = True
+        early_exit = True
+        raise
     finally:
-        if proc is not None:
-            if stop_flag["stop"] and proc.poll() is None:
-                proc.terminate()
-            try:
-                proc.wait(timeout=2.0)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-        feeder.join(timeout=1.0)
+        if cast_player is not None:
+            cast_player.stop_track()
+        _stop_audio_process(proc, immediate=early_exit)
+        if feeder is not None:
+            feeder.join(timeout=0.5)
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Super Mario Bros. 4-Sided Window Light & Music Spectacular!"
+        description="Super Mario Bros. 4-Sided Window DP Beat-1 Light & Music Spectacular!"
     )
-    parser.add_argument(
-        "--mp3-dir", default=None, help="Directory with Mario MP3s (auto-checks ./mp3 and ~/Music)"
-    )
-    parser.add_argument(
-        "--led-pin", type=int, default=LED_PIN, help=f"WS2812B GPIO pin (default: {LED_PIN})"
-    )
-    parser.add_argument(
-        "--audio-pin", type=int, default=AUDIO_PIN, help=f"PDM audio GPIO pin (default: {AUDIO_PIN})"
-    )
-    parser.add_argument(
-        "--num-leds", type=int, default=NUM_LEDS, help=f"Number of LEDs (default: {NUM_LEDS})"
-    )
-    parser.add_argument(
-        "--volume", type=float, default=100.0, help="Audio volume 1..100 (default: 100)"
-    )
-    parser.add_argument(
-        "--brightness", type=int, default=88, help="LED brightness 10..100 (default: 88)"
-    )
-    parser.add_argument(
-        "--song", type=int, default=None, help="Play just one Mario track (1-based index)"
-    )
-    parser.add_argument(
-        "--max-seconds",
-        type=float,
-        default=55.0,
-        help="Trim long 3-min NES loops to this many seconds with smooth fade-out (default: 55; Peaches always plays full)",
-    )
-    parser.add_argument(
-        "--full", action="store_true", help="Play every track full-length without trimming NES loops"
-    )
-    parser.add_argument("--shuffle", action="store_true", help="Shuffle Mario tracks")
-    parser.add_argument("--loop", action="store_true", help="Loop the Mario spectacular until Ctrl+C")
-    parser.add_argument("--no-audio", action="store_true", help="Silent light-show mode")
+    parser.add_argument("--mp3-dir", default=None)
+    parser.add_argument("--led-pin", type=int, default=LED_PIN)
+    parser.add_argument("--audio-pin", type=int, default=AUDIO_PIN)
+    parser.add_argument("--num-leds", type=int, default=NUM_LEDS)
+    parser.add_argument("--volume", type=float, default=100.0)
+    parser.add_argument("--brightness", type=int, default=88)
+    parser.add_argument("--song", type=int, default=None)
+    parser.add_argument("--max-seconds", type=float, default=55.0)
+    parser.add_argument("--full", action="store_true")
+    parser.add_argument("--shuffle", action="store_true")
+    parser.add_argument("--loop", action="store_true")
+    parser.add_argument("--no-audio", action="store_true")
+    parser.add_argument("--cast", default=None, help="Google Home Mini / Cast Speaker Group name")
+    parser.add_argument("--preview", type=float, default=None)
     args = parser.parse_args()
+
+    if args.num_leds < 4:
+        parser.error("--num-leds must be at least 4")
+    if not (1.0 <= args.volume <= 100.0):
+        parser.error("--volume must be between 1 and 100")
+    if not (1 <= args.brightness <= 100):
+        parser.error("--brightness must be between 1 and 100")
 
     tracks = discover_mario_tracks(args.mp3_dir, shuffle=args.shuffle)
     if not tracks:
         raise SystemExit("No Mario MP3 files found in ./mp3 or ~/Music.")
-
     if args.song is not None:
         if not (1 <= args.song <= len(tracks)):
             parser.error(f"--song must be between 1 and {len(tracks)}")
@@ -628,6 +643,8 @@ def main():
 
     if args.no_audio:
         audio_backend = "none"
+    elif args.cast:
+        audio_backend = "cast"
     elif HAS_RP1_PIO and os.path.exists(PDM_BIN):
         audio_backend = "pio"
     elif os.path.exists("/dev/gpiomem") and os.path.exists(GPIO_PDM_BIN):
@@ -645,45 +662,65 @@ def main():
         stop_flag["stop"] = True
 
     signal.signal(signal.SIGTERM, _on_sig)
+    signal.signal(signal.SIGINT, _on_sig)
 
     strip = WS2812BStrip(pin=args.led_pin, num_leds=args.num_leds)
     renderer = MarioSpectacularRenderer(args.num_leds, brightness=args.brightness / 100.0)
+    cast_player = None
+    if args.cast:
+        from cast_audio import CastTrackPlayer
+        cast_player = CastTrackPlayer(args.cast, volume=args.volume if args.volume != 100.0 else 65.0)
 
-    print("=" * 70)
-    print("  SUPER MARIO BROS. 4-SIDED WINDOW LIGHT & MUSIC SPECTACULAR!")
-    print("=" * 70)
+    print("=" * 72)
+    print("  SUPER MARIO BROS. — DP BEAT-1 4-SIDED WINDOW SPECTACULAR!")
+    print("=" * 72)
     print(f"  LEDs:   GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (12A current cap)")
-    print(f"  Audio:  {audio_backend} (GPIO{args.audio_pin}) @ volume {args.volume:.0f}/100")
-    print(f"  Worlds: {len(tracks)} Mario tracks from {os.path.dirname(tracks[0])}")
-    print("  Press Ctrl+C anytime to stop.")
-    print("=" * 70, flush=True)
+    print(f"  Audio:  {'Google Cast -> ' + args.cast if cast_player else audio_backend} @ volume {args.volume:.0f}/100")
+    print(f"  Worlds: {len(tracks)} Mario tracks")
+    print("=" * 72, flush=True)
+
+    def _prepare_with_warp(path, min_s=1.4):
+        res = {"data": None, "err": None}
+
+        def _w():
+            try:
+                res["data"] = _prepare_mario_data(
+                    path, audio_backend, args.volume,
+                    max_loop_seconds=args.max_seconds, play_full=args.full,
+                )
+            except Exception as exc:
+                res["err"] = exc
+
+        th = threading.Thread(target=_w, daemon=True)
+        th.start()
+        t0 = time.monotonic()
+        while not stop_flag["stop"] and (th.is_alive() or (time.monotonic() - t0) < min_s):
+            el = (time.monotonic() - t0) % 1.4
+            renderer.render_warp_pipe_interlude(strip, el, 1.4)
+            time.sleep(0.02)
+        th.join(timeout=0.5)
+        if res["err"] is not None:
+            print(f"  Skipping {os.path.basename(path)}: {res['err']}", file=sys.stderr, flush=True)
+            return None
+        return res["data"]
 
     try:
         while not stop_flag["stop"]:
             for idx, path in enumerate(tracks, 1):
                 if stop_flag["stop"]:
                     break
-                play_mario_track(
-                    strip,
-                    renderer,
-                    path,
-                    idx,
-                    len(tracks),
-                    audio_backend,
-                    args.audio_pin,
-                    args.volume,
-                    stop_flag,
-                    max_loop_seconds=args.max_seconds,
-                    play_full=args.full,
+                data = _prepare_with_warp(path, min_s=0.6 if idx == 1 else 1.4)
+                if data is None or stop_flag["stop"]:
+                    continue
+                cap_s = args.preview if args.preview is not None else (
+                    None if (args.full or data["always_full"]) else args.max_seconds
                 )
-                if idx < len(tracks) and not stop_flag["stop"]:
-                    t0 = time.monotonic()
-                    while not stop_flag["stop"]:
-                        el = time.monotonic() - t0
-                        if el >= 1.4:
-                            break
-                        renderer.render_warp_pipe_interlude(strip, el, 1.4)
-                        time.sleep(0.02)
+                play_prepared_mario(
+                    strip, renderer, data, idx, len(tracks),
+                    audio_backend, args.audio_pin, args.volume, stop_flag,
+                    cast_player=cast_player, max_seconds=cap_s,
+                )
+                del data
             if not args.loop:
                 break
         print("\nThank you Mario! Our show is complete — WAHOO!", flush=True)
@@ -691,6 +728,8 @@ def main():
         stop_flag["stop"] = True
         print("\nMario Spectacular stopped.", flush=True)
     finally:
+        if cast_player is not None:
+            cast_player.close()
         strip.clear()
         strip.show()
         strip.close()
