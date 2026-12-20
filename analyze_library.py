@@ -17,6 +17,7 @@ Usage:
 
 import argparse
 import concurrent.futures
+import gc
 import json
 import os
 import sys
@@ -97,7 +98,12 @@ def main():
     tracks.sort(key=lambda p: os.path.basename(p).lower())
 
     cache = {} if args.force else load_cache()
-    todo = [p for p in tracks if cache_key_for(p) not in cache]
+    todo = [
+        p for p in tracks
+        if cache_key_for(p) not in cache
+        and "compilation" not in os.path.basename(p).lower()
+        and os.path.getsize(p) <= 10 * 1024 * 1024
+    ]
     if args.limit is not None:
         todo = todo[: args.limit]
 
@@ -108,13 +114,12 @@ def main():
     t_start = time.monotonic()
 
     if todo:
-        with concurrent.futures.ProcessPoolExecutor(max_workers=max(1, args.workers)) as pool:
-            futs = {pool.submit(_analyze_one, p): p for p in todo}
-            for fut in concurrent.futures.as_completed(futs):
-                p = futs[fut]
+        if args.workers <= 1:
+            # In-process mode: half the RAM footprint on a 512MB Pi Zero 2 W!
+            for p in todo:
                 done += 1
                 try:
-                    key, entry, sec = fut.result()
+                    key, entry, sec = _analyze_one(p)
                     cache[key] = entry
                     flag = " [LOW-MARGIN]" if entry["beat1_margin"] < 0.08 else ""
                     print(
@@ -129,6 +134,29 @@ def main():
                 except Exception as exc:
                     errors.append((os.path.basename(p), str(exc)))
                     print(f"  [{done}/{len(todo)}] ERROR {os.path.basename(p)}: {exc}", file=sys.stderr, flush=True)
+                gc.collect()
+        else:
+            with concurrent.futures.ProcessPoolExecutor(max_workers=args.workers) as pool:
+                futs = {pool.submit(_analyze_one, p): p for p in todo}
+                for fut in concurrent.futures.as_completed(futs):
+                    p = futs[fut]
+                    done += 1
+                    try:
+                        key, entry, sec = fut.result()
+                        cache[key] = entry
+                        flag = " [LOW-MARGIN]" if entry["beat1_margin"] < 0.08 else ""
+                        print(
+                            f"  [{done}/{len(todo)}] {entry['title'][:42]:<42} | "
+                            f"{entry['bpm']:6.2f} BPM | {entry['beats_per_bar']}/4 | "
+                            f"{entry['tonic_name']:<2} {entry['key_mode']:<5} | "
+                            f"B1@{entry['first_beat1_s']:4.2f}s (+{entry['beat1_margin']:.2f}){flag} ({sec:.1f}s)",
+                            flush=True,
+                        )
+                        if done % 10 == 0:
+                            save_cache(cache)
+                    except Exception as exc:
+                        errors.append((os.path.basename(p), str(exc)))
+                        print(f"  [{done}/{len(todo)}] ERROR {os.path.basename(p)}: {exc}", file=sys.stderr, flush=True)
 
         save_cache(cache)
 
