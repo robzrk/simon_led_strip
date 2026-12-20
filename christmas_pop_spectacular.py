@@ -1361,6 +1361,7 @@ def play_prepared_track(
     audio_pin,
     volume,
     stop_flag,
+    cast_player=None,
 ):
     analysis = data["analysis"]
     total_s = analysis["total_s"]
@@ -1386,20 +1387,27 @@ def play_prepared_track(
         bar_nums=analysis["bar_nums"],
     )
 
-    proc = _start_audio_process_safe(audio_backend, audio_pin, pdm_gain)
+    proc = None
+    feeder = None
+    if cast_player is not None:
+        print(f"  Casting to Google Home: {cast_player.device_name}...", flush=True)
+        cast_player.start_track(data["path"], title=data["title"])
+        t0 = time.monotonic()
+    else:
+        proc = _start_audio_process_safe(audio_backend, audio_pin, pdm_gain)
 
-    def _feed():
-        if proc is None or proc.stdin is None:
-            return
-        try:
-            proc.stdin.write(data["play_bytes"])
-            proc.stdin.close()
-        except (BrokenPipeError, OSError):
-            pass
+        def _feed():
+            if proc is None or proc.stdin is None:
+                return
+            try:
+                proc.stdin.write(data["play_bytes"])
+                proc.stdin.close()
+            except (BrokenPipeError, OSError):
+                pass
 
-    feeder = threading.Thread(target=_feed, daemon=True)
-    t0 = time.monotonic()
-    feeder.start()
+        feeder = threading.Thread(target=_feed, daemon=True)
+        t0 = time.monotonic()
+        feeder.start()
 
     last_t = t0
     last_frame_idx = -1
@@ -1409,7 +1417,12 @@ def play_prepared_track(
     try:
         while not stop_flag["stop"]:
             now = time.monotonic()
-            elapsed = (now - t0) - latency_s
+            if cast_player is not None:
+                if cast_player.is_finished():
+                    break
+                elapsed = cast_player.get_elapsed()
+            else:
+                elapsed = (now - t0) - latency_s
             if elapsed >= total_s:
                 break
             if elapsed < 0.0:
@@ -1452,8 +1465,11 @@ def play_prepared_track(
         early_exit = True
         raise
     finally:
+        if cast_player is not None:
+            cast_player.stop_track()
         _stop_audio_process(proc, immediate=early_exit)
-        feeder.join(timeout=0.5)
+        if feeder is not None:
+            feeder.join(timeout=0.5)
 
 
 def main():
@@ -1470,6 +1486,7 @@ def main():
     parser.add_argument("--shuffle", action="store_true", help="Shuffle Christmas Pop tracks")
     parser.add_argument("--loop", action="store_true", help="Loop the show continuously until Ctrl+C")
     parser.add_argument("--no-audio", action="store_true", help="Silent light-show mode")
+    parser.add_argument("--cast", default=None, help="Stream music to a Google Home Mini or Cast Speaker Group by name (e.g. 'Main floor speakers')")
     parser.add_argument("--analyze-only", action="store_true", help="Analyze & print BPM/meter/tonic/Beat-1 for all tracks and exit")
     args = parser.parse_args()
 
@@ -1510,6 +1527,8 @@ def main():
 
     if args.no_audio:
         audio_backend = "none"
+    elif args.cast:
+        audio_backend = "cast"
     elif HAS_RP1_PIO and os.path.exists(PDM_BIN):
         audio_backend = "pio"
     elif os.path.exists("/dev/gpiomem") and os.path.exists(GPIO_PDM_BIN):
@@ -1531,12 +1550,20 @@ def main():
 
     strip = WS2812BStrip(pin=args.led_pin, num_leds=args.num_leds)
     renderer = UnifiedChristmasPopRenderer(args.num_leds, brightness=args.brightness / 100.0)
+    cast_player = None
+    if args.cast:
+        from cast_audio import CastTrackPlayer
+        cast_vol = min(100.0, args.volume if args.volume != 100.0 else 65.0)
+        cast_player = CastTrackPlayer(args.cast, volume=cast_vol)
 
     print("=" * 72)
     print("  UNIFIED CHRISTMAS POP SPECTACULAR — DP BEAT-1 & TONIC SYNCED!")
     print("=" * 72)
     print(f"  LEDs:   GPIO{args.led_pin} x {args.num_leds} @ {args.brightness}% (12A current cap)")
-    print(f"  Audio:  {audio_backend} (GPIO{args.audio_pin}) @ volume {args.volume:.0f}/100")
+    if cast_player is not None:
+        print(f"  Audio:  Google Cast -> {args.cast} @ volume {int(cast_player.volume * 100)}%")
+    else:
+        print(f"  Audio:  {audio_backend} (GPIO{args.audio_pin}) @ volume {args.volume:.0f}/100")
     print(f"  Tracks: {len(tracks)} Christmas Pop songs")
     print("  Press Ctrl+C anytime to stop.")
     print("=" * 72, flush=True)
@@ -1582,6 +1609,7 @@ def main():
                     args.audio_pin,
                     args.volume,
                     stop_flag,
+                    cast_player=cast_player,
                 )
                 del data
             if not args.loop:
@@ -1594,6 +1622,8 @@ def main():
         stop_flag["stop"] = True
         print("\nChristmas Pop Spectacular stopped.", flush=True)
     finally:
+        if cast_player is not None:
+            cast_player.close()
         strip.clear()
         strip.show()
         strip.close()

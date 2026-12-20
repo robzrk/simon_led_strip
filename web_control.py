@@ -38,6 +38,7 @@ SHOWS = {
         "script": "christmas_pop_spectacular.py",
         "accent": "#e53935",
         "supports_shuffle": True,
+        "supports_cast": True,
     },
     "christmas_classic": {
         "title": "Christmas Classic Synth",
@@ -45,6 +46,7 @@ SHOWS = {
         "script": "christmas_spectacular.py",
         "accent": "#2e7d32",
         "supports_shuffle": False,
+        "supports_cast": False,
     },
     "superkitties": {
         "title": "SuperKitties Spectacular",
@@ -52,6 +54,7 @@ SHOWS = {
         "script": "superkitties_spectacular.py",
         "accent": "#ec407a",
         "supports_shuffle": True,
+        "supports_cast": False,
     },
     "willa": {
         "title": "Willa Su-Purr Wild Spectacular",
@@ -59,6 +62,7 @@ SHOWS = {
         "script": "willa_spectacular.py",
         "accent": "#8e24aa",
         "supports_shuffle": True,
+        "supports_cast": False,
     },
     "mario": {
         "title": "Super Mario Bros. Spectacular",
@@ -66,6 +70,7 @@ SHOWS = {
         "script": "mario_spectacular.py",
         "accent": "#f57c00",
         "supports_shuffle": True,
+        "supports_cast": False,
     },
 }
 
@@ -173,7 +178,7 @@ class ShowController:
             if res.returncode != 0:
                 raise RuntimeError(res.stderr.strip() or f"Failed to stop {HOLIDAY_SERVICE}")
 
-    def start_show(self, show_id, shuffle=False, loop=False):
+    def start_show(self, show_id, shuffle=False, loop=False, cast_device=None, volume=None):
         meta = SHOWS.get(show_id)
         if not meta:
             raise ValueError(f"Unknown show: {show_id}")
@@ -191,6 +196,14 @@ class ShowController:
                 cmd.append("--shuffle")
             if loop:
                 cmd.append("--loop")
+            if cast_device and meta.get("supports_cast"):
+                cmd.extend(["--cast", str(cast_device)])
+            if volume is not None:
+                try:
+                    v = max(5, min(100, int(volume)))
+                    cmd.extend(["--volume", str(v)])
+                except (TypeError, ValueError):
+                    pass
 
             env = os.environ.copy()
             env["PYTHONUNBUFFERED"] = "1"
@@ -311,6 +324,21 @@ def _render_html():
   <div class="status-box">
     <div class="row">
       <div>
+        <strong>Audio Output (Google Home Minis)</strong><br>
+        <select id="cast-select" style="margin-top:6px; padding:7px 10px; border-radius:8px; background:#0b0f19; color:#eef2ff; border:1px solid #334155; font-size:0.9rem;">
+          <option value="">Pi Speaker (GPIO 21)</option>
+        </select>
+      </div>
+      <div class="btn-row">
+        <label style="font-size:0.85rem; color:#94a3b8;">Vol <input id="vol-range" type="range" min="15" max="100" value="65" style="vertical-align:middle; width:90px;"> <span id="vol-val">65</span>%</label>
+        <button class="btn secondary" onclick="loadSpeakers()">Refresh</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="status-box">
+    <div class="row">
+      <div>
         <strong>Now Playing:</strong> <span id="now-playing">None</span>
       </div>
       <button class="btn stop" onclick="api('/api/show/stop')">Stop Show</button>
@@ -340,14 +368,42 @@ async function refresh() {{
     if (r.ok) applyStatus(await r.json());
   }} catch (e) {{}}
 }}
+document.getElementById('vol-range').addEventListener('input', e => {{
+  document.getElementById('vol-val').textContent = e.target.value;
+}});
+async function loadSpeakers() {{
+  try {{
+    const r = await fetch('/api/speakers');
+    if (!r.ok) return;
+    const data = await r.json();
+    const sel = document.getElementById('cast-select');
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">Pi Speaker (GPIO 21)</option>';
+    (data.devices || []).forEach(d => {{
+      const opt = document.createElement('option');
+      opt.value = d.name;
+      opt.textContent = d.name + (d.type === 'group' ? ' (Group)' : '');
+      sel.appendChild(opt);
+    }});
+    if (prev) sel.value = prev;
+  }} catch (e) {{}}
+}}
 async function api(url, body) {{
   if (busy) return;
   setButtonsDisabled(true);
   try {{
+    const payload = Object.assign({{}}, body || {{}});
+    if (url === '/api/show/start') {{
+      const spk = document.getElementById('cast-select').value;
+      if (spk) {{
+        payload.cast = spk;
+        payload.volume = parseInt(document.getElementById('vol-range').value, 10);
+      }}
+    }}
     const r = await fetch(url, {{
       method: 'POST',
       headers: {{'Content-Type': 'application/json'}},
-      body: JSON.stringify(body || {{}})
+      body: JSON.stringify(payload)
     }});
     const data = await r.json();
     if (!r.ok || data.ok === false) {{
@@ -361,6 +417,7 @@ async function api(url, body) {{
     setButtonsDisabled(false);
   }}
 }}
+loadSpeakers();
 refresh();
 setInterval(refresh, 3000);
 </script>
@@ -393,6 +450,12 @@ class ControlHandler(BaseHTTPRequestHandler):
             self.wfile.write(page)
         elif self.path == "/api/status":
             self._send_json(CONTROLLER.get_status())
+        elif self.path == "/api/speakers":
+            try:
+                from cast_audio import list_cast_devices
+                self._send_json({"ok": True, "devices": list_cast_devices(timeout=4.0)})
+            except Exception as exc:
+                self._send_json({"ok": False, "devices": [], "error": str(exc)})
         else:
             self._send_json({"error": "not found"}, 404)
 
@@ -430,6 +493,8 @@ class ControlHandler(BaseHTTPRequestHandler):
                     body.get("show", ""),
                     shuffle=bool(body.get("shuffle", False)),
                     loop=bool(body.get("loop", False)),
+                    cast_device=body.get("cast") or None,
+                    volume=body.get("volume"),
                 )
             else:
                 self._send_json({"ok": False, "error": "not found"}, 404)
